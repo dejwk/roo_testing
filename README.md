@@ -4,7 +4,7 @@ Experimental ESP32 and RP2040 emulator that can be used to test Arduino sketches
 
 I built it to test my sketches that tend to use a variety of external devices, from TFT displays to temperature sensors, networking, SD cards, and real-time clock modules. It is not 100% accurate, but it gets the job done.
 
-The current version imports Arduino-ESP32 3.3.11 and ESP-IDF 6.0.2 into stable,
+The current version imports Arduino-ESP32 4.0.0 and ESP-IDF 6.1.1 into stable,
 unversioned framework paths. The upstream source trees are maintained with
 [Copybara](copybara/README.md), while Linux host shims and Bazel BUILD overlays
 remain owned by roo_testing.
@@ -145,8 +145,20 @@ import %workspace%/.roo_testing/bazelrc/esp32s3/arduino.bazelrc
 import %workspace%/.roo_testing/bazelrc/esp32s3/idf.bazelrc
 ```
 
-Replace `esp32s3` with `esp32c3` for C3. Existing classic-only client workspaces
-can keep their current configuration until they opt into the additional chips.
+Replace `esp32s3` with `esp32c3` for C3. Classic ESP32 workspaces only
+need the fragments for `esp32`.
+
+### Upgrading an existing ESP32 workspace
+
+Refresh the `.roo_testing/bazelrc/<soc>/base.bazelrc` file for each ESP32
+profile in your root workspace. The compiler profile must supply
+`IDF_VER="v6.1.1"` to match the imported headers. Both Arduino and IDF-only
+builds use that file. Profile names and public Bazel labels are unchanged.
+
+Arduino 4 changes raw LEDC writes and fades. At 8 bits, use `256` for full
+duty and `255` for one step below full duty. `analogWrite(pin, 255)` still
+selects full duty. See the [Arduino 4 migration guide](https://docs.espressif.com/projects/arduino-esp32/en/latest/migration_guides/3.x_to_4.0.html)
+for other sketch changes.
 
 ### Enable the build profile in the root workspace
 

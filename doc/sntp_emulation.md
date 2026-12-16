@@ -49,10 +49,10 @@ these APIs observing a different clock. Calling the real Linux `settimeofday()`
 would attempt to change the machine's clock and is unsuitable for emulation.
 
 The default must represent a fresh power-on with no retained RTC time. In
-[ESP-IDF 6.0.2's C time implementation](https://github.com/espressif/esp-idf/blob/v6.0.2/components/esp_libc/src/time.c),
+[ESP-IDF 6.1.1's C time implementation](https://github.com/espressif/esp-idf/blob/v6.1.1/components/esp_libc/src/time.c),
 clock reads combine a stored UTC origin with elapsed device time; reading the
 clock does not itself synchronize it. The
-[system-time guide](https://docs.espressif.com/projects/esp-idf/en/v6.0.2/esp32/api-reference/system/system_time.html#overview)
+[system-time guide](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32/api-reference/system/system_time.html#overview)
 also distinguishes power-on reset from resets/sleep that can retain RTC time.
 This plan targets the cold-boot state by default and documents retained-clock
 scenarios separately.

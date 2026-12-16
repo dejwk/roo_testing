@@ -15,7 +15,7 @@ a no-op.
 
 The implementation was reconstructed from the custom sources and modified
 framework files in the former `esp-idf-v4.4.1` and `arduino-esp32-2.0.4`
-trees, then adjusted to ESP-IDF 6.0.2 / Arduino-ESP32 3.3.11 declarations.
+trees, then adjusted to ESP-IDF 6.1.1 / Arduino-ESP32 4.0.0 declarations.
 
 | Area | Preserved host behaviour | Historical source |
 | --- | --- | --- |
@@ -51,11 +51,20 @@ warning and otherwise do nothing.
 
 Arduino LEDC attaches each channel with an independent carrier origin and
 immediately publishes its zero-duty output.  Writes, tones, frequency or
-resolution changes, and inversion republish the channel.  For resolutions
-above one bit, a requested duty at or above `period - 1` is represented as the
-full-on `period` count, including `ledcRead()` (for example, 8-bit duty 255
-reads back as 256).  Reassigning or detaching a channel drives the former pin
-low; a zero-frequency tone publishes the inversion-adjusted idle rail.
+resolution changes, and inversion republish the channel.
+Raw writes and fades clamp at the full period. At 8 bits, `ledcWrite(pin, 255)`
+reads back as 255 and `ledcWrite(pin, 256)` selects full duty.
+`analogWrite()` maps the maximum Arduino value to full duty and ignores
+negative values before attaching a channel. Detaching a channel drives its
+former pin low. A zero-frequency tone publishes the inversion-adjusted idle rail.
+
+## Arduino 4 host limits
+
+GPIO and hardware-timer interrupt registration retains functional callbacks
+through replacement, detach, or timer destruction. These adapters do not
+generate hardware interrupts. The portable Bluetooth address and status
+types work without a radio stack. Directory-backed SD_MMC mounts report
+zero clock frequency and no DDR or UHS-I signaling.
 
 When an upstream declaration changes, prefer adapting this package over
 patching the imported source.  Add a focused host test for any newly emulated

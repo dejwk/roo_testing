@@ -7,11 +7,9 @@ Copybara owns the upstream portions of these stable source trees:
 - `roo_testing/frameworks/pico-sdk`
 - `roo_testing/frameworks/arduino-pico`
 
-The current pins are Arduino-ESP32 3.3.11 at
-`189089bb76e74978dc95abebefdad42b0d421ba9` and ESP-IDF 6.0.2 at
-`7101770dc6db2667b3c477cc31365dd1acd6db4e`. Arduino-ESP32 3.3.11 declares
-compatibility with ESP-IDF versions from 5.3 up to (but not including) 6.2,
-so 6.0.2 is the newest stable ESP-IDF release in its supported range.
+The current pins match [Espressif's Arduino-ESP32 4.0.0 release](https://github.com/espressif/arduino-esp32/releases/tag/4.0.0).
+Arduino-ESP32 is pinned to `bc8ab15634eb0402d39e1e259a5a4a29be3e6e1c`
+and ESP-IDF 6.1.1 to `051e4c4eb20346e043cdd47bc388fde75ff8af63`.
 
 ## Ownership boundary
 
@@ -36,6 +34,13 @@ unrelated third-party stacks. Keep ESP-IDF's origin on a full fetch: Copybara
 v20260629's partial-fetch mode materializes only the top-level files from these
 submodules and silently omits their source directories. The Arduino origin can
 use partial fetch because none of its submodules are imported.
+
+A previous partial fetch can leave sparse-checkout settings in the cached
+submodule repositories. Check that the export contains both
+`components/lwip/lwip/src/include/lwip/init.h` and
+`components/spiffs/spiffs/src/spiffs.h`. If either is missing, repeat the
+IDF workflow with a fresh Copybara `--output-root`. A successful migration
+alone does not guarantee that the submodule source directories were copied.
 
 ## Prerequisites
 

@@ -1,3 +1,13 @@
+# Unreleased
+
+- Upgrade the ESP32 host profiles to Arduino-ESP32 4.0.0 and ESP-IDF 6.1.1. Refresh each vendored `.roo_testing/bazelrc/<soc>/base.bazelrc` so the root workspace supplies the new IDF version.
+- Raw LEDC writes and fades now use the full period for 100% duty. At 8 bits, use 256 for full duty. `analogWrite()` still maps 255 to full duty and ignores negative values.
+- Match the signed `analogReadMilliVolts()` and argument-free `getSupportedCpuFrequencyMhz()` signatures. Support Wi-Fi inactivity settings, console pin registration, SD_MMC capability queries and functional interrupt registration.
+- Fix a race that could report a failed Wi-Fi scan when the scan completed during a status check.
+- Keep SNTP polling when a one-shot timer expires and its callback schedules the next poll.
+
+---
+
 # roo_testing 2.7.1
 
 - `Viewport::drawRect()` now explicitly takes ownership of its ARGB pixel buffer through `std::unique_ptr<const uint32_t[]>`. Update custom viewport overrides and move pixel buffers into calls.

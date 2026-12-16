@@ -139,6 +139,40 @@ void ExpectOrderedEvents(OrderedEventCapture &capture,
   capture.events.clear();
 }
 
+// Verifies the two inactivity settings are independent and reset with the
+// driver.
+TEST(WifiCompatTest, InactiveTimeFollowsDriverLifetime) {
+  roo_testing::esp32::wifi::Reset();
+  uint16_t seconds = 0;
+  EXPECT_EQ(esp_wifi_get_inactive_time(WIFI_IF_STA, &seconds),
+            ESP_ERR_WIFI_NOT_INIT);
+  wifi_init_config_t config = WIFI_INIT_CONFIG_DEFAULT();
+  ASSERT_EQ(esp_wifi_init(&config), ESP_OK);
+  EXPECT_EQ(esp_wifi_set_inactive_time(WIFI_IF_STA, 6),
+            ESP_ERR_WIFI_NOT_STARTED);
+  ASSERT_EQ(esp_wifi_start(), ESP_OK);
+  ASSERT_EQ(esp_wifi_get_inactive_time(WIFI_IF_AP, &seconds), ESP_OK);
+  EXPECT_EQ(seconds, 300);
+  EXPECT_EQ(esp_wifi_set_inactive_time(WIFI_IF_STA, 2), ESP_ERR_INVALID_ARG);
+  EXPECT_EQ(esp_wifi_set_inactive_time(WIFI_IF_AP, 9), ESP_ERR_INVALID_ARG);
+  EXPECT_EQ(esp_wifi_get_inactive_time(WIFI_IF_STA, nullptr),
+            ESP_ERR_INVALID_ARG);
+  ASSERT_EQ(esp_wifi_set_inactive_time(WIFI_IF_STA, 3), ESP_OK);
+  ASSERT_EQ(esp_wifi_set_inactive_time(WIFI_IF_AP, 10), ESP_OK);
+  ASSERT_EQ(esp_wifi_get_inactive_time(WIFI_IF_STA, &seconds), ESP_OK);
+  EXPECT_EQ(seconds, 3);
+  ASSERT_EQ(esp_wifi_get_inactive_time(WIFI_IF_AP, &seconds), ESP_OK);
+  EXPECT_EQ(seconds, 10);
+  ASSERT_EQ(esp_wifi_stop(), ESP_OK);
+  ASSERT_EQ(esp_wifi_deinit(), ESP_OK);
+  ASSERT_EQ(esp_wifi_init(&config), ESP_OK);
+  ASSERT_EQ(esp_wifi_start(), ESP_OK);
+  ASSERT_EQ(esp_wifi_get_inactive_time(WIFI_IF_STA, &seconds), ESP_OK);
+  EXPECT_EQ(seconds, 6);
+  ASSERT_EQ(esp_wifi_stop(), ESP_OK);
+  ASSERT_EQ(esp_wifi_deinit(), ESP_OK);
+}
+
 TEST(WifiCompatTest, DriverLifecycleIsExplicitAndResettable) {
   using roo_testing::esp32::wifi::DriverState;
   using roo_testing::esp32::wifi::StationState;

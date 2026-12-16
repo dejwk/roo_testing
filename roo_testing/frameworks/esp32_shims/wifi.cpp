@@ -63,6 +63,10 @@ smartconfig_type_t g_smartconfig_type = SC_TYPE_ESPTOUCH;
 esp_phy_ant_gpio_config_t g_ant_gpio_config = {};
 esp_phy_ant_config_t g_ant_config = {};
 wifi_ps_type_t g_power_save = WIFI_PS_NONE;
+constexpr uint16_t kStationInactiveSeconds = 6;
+constexpr uint16_t kApInactiveSeconds = 300;
+uint16_t g_station_inactive_seconds = kStationInactiveSeconds;
+uint16_t g_ap_inactive_seconds = kApInactiveSeconds;
 uint8_t g_protocol = WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N;
 wifi_bandwidth_t g_bandwidth = WIFI_BW20;
 uint8_t g_channel = 1;
@@ -116,6 +120,8 @@ void ResetDriverLocked(DriverState driver_state) {
   g_smartconfig_started = false;
   g_smartconfig_type = SC_TYPE_ESPTOUCH;
   g_power_save = WIFI_PS_MIN_MODEM;
+  g_station_inactive_seconds = kStationInactiveSeconds;
+  g_ap_inactive_seconds = kApInactiveSeconds;
   g_protocol = WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N;
   g_bandwidth = WIFI_BW20;
   g_channel = 1;
@@ -966,6 +972,40 @@ esp_err_t esp_wifi_sta_get_rssi(int *rssi) {
   if (result == ESP_OK)
     *rssi = record.rssi;
   return result;
+}
+
+// The host stores inactivity limits without simulating radio beacon loss.
+esp_err_t esp_wifi_set_inactive_time(wifi_interface_t interface,
+                                     uint16_t seconds) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  if (g_driver_state == DriverState::kUninitialized)
+    return ESP_ERR_WIFI_NOT_INIT;
+  if (g_driver_state != DriverState::kStarted) return ESP_ERR_WIFI_NOT_STARTED;
+  if (interface == WIFI_IF_STA && seconds >= 3) {
+    g_station_inactive_seconds = seconds;
+  } else if (interface == WIFI_IF_AP && seconds >= 10) {
+    g_ap_inactive_seconds = seconds;
+  } else {
+    return ESP_ERR_INVALID_ARG;
+  }
+  return ESP_OK;
+}
+
+esp_err_t esp_wifi_get_inactive_time(wifi_interface_t interface,
+                                     uint16_t* seconds) {
+  if (seconds == nullptr) return ESP_ERR_INVALID_ARG;
+  std::lock_guard<std::mutex> lock(g_mutex);
+  if (g_driver_state == DriverState::kUninitialized)
+    return ESP_ERR_WIFI_NOT_INIT;
+  if (g_driver_state != DriverState::kStarted) return ESP_ERR_WIFI_NOT_STARTED;
+  if (interface == WIFI_IF_STA) {
+    *seconds = g_station_inactive_seconds;
+  } else if (interface == WIFI_IF_AP) {
+    *seconds = g_ap_inactive_seconds;
+  } else {
+    return ESP_ERR_INVALID_ARG;
+  }
+  return ESP_OK;
 }
 
 esp_err_t esp_wifi_set_storage(wifi_storage_t) { return ESP_OK; }

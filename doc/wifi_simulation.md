@@ -25,6 +25,15 @@ uses the default negotiation described above. Existing attempt outcomes and
 timing settings continue to apply, including credential checks for automatic
 attempts.
 
+## Inactivity settings
+
+After Wi-Fi starts, `WiFi.STA.setInactiveTime()` and `getInactiveTime()`
+use the same seconds value as the IDF inactivity APIs. Station and AP
+settings are independent. The station defaults to 6 seconds with a minimum
+of 3. The AP defaults to 300 seconds with a minimum of 10. Deinitializing
+the driver clears both settings. The simulator stores these values without
+generating disconnects from missed beacons.
+
 ## DNS configuration
 
 `esp_netif_set_dns_info` rejects unspecified IPv4 (`0.0.0.0`) and IPv6 (`::`)

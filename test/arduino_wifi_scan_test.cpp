@@ -64,7 +64,11 @@ TEST(ArduinoWifiScanTest, AsyncScanCompletesOutsideCallingThread) {
       MacAddress(0x02, 0x00, 0x00, 0x00, 0x00, 0x01), "roo-test"));
   FakeEsp32().setWifiEnvironment(environment);
 
-  ASSERT_TRUE(WiFi.mode(WIFI_STA));
+  ASSERT_TRUE(WiFi.STA.begin(false));
+
+  ASSERT_TRUE(WiFi.STA.setInactiveTime(12));
+  EXPECT_EQ(WiFi.STA.getInactiveTime(), 12);
+  EXPECT_FALSE(WiFi.STA.setInactiveTime(2));
 
   ScanDeliveryState delivery{std::this_thread::get_id()};
   esp_event_handler_instance_t instance = nullptr;

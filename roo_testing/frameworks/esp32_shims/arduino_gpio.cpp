@@ -1,7 +1,22 @@
+#include <array>
+#include <memory>
+#include <utility>
+
+#include "FunctionalInterrupt.h"
 #include "esp32-hal-gpio.h"
 #include "esp32-hal-matrix.h"
 #include "esp32-hal-periman.h"
 #include "roo_testing/microcontrollers/esp32/fake_esp32.h"
+
+namespace {
+// GPIO interrupts have no event source on the host. Retain the callable
+// until it is replaced or detached, as the Arduino HAL does.
+auto& PinCallbacks() {
+  static std::array<std::unique_ptr<InterruptArgStructure>, SOC_GPIO_PIN_COUNT>
+      callbacks;
+  return callbacks;
+}
+}  // namespace
 
 extern "C" {
 
@@ -24,9 +39,22 @@ int digitalRead(uint8_t pin) {
          FakeEsp32().gpio.get(pin).isDigitalHigh();
 }
 
-void attachInterrupt(uint8_t, void (*)(void), int) {}
-void attachInterruptArg(uint8_t, void (*)(void*), void*, int) {}
-void detachInterrupt(uint8_t) {}
+void __attachInterruptFunctionalArg(uint8_t pin, void (*)(void*), void* arg,
+                                    int, bool functional) {
+  std::unique_ptr<InterruptArgStructure> callback(
+      functional ? static_cast<InterruptArgStructure*>(arg) : nullptr);
+  if (perimanPinIsValid(pin)) PinCallbacks()[pin] = std::move(callback);
+}
+
+void detachInterrupt(uint8_t pin) {
+  if (perimanPinIsValid(pin)) PinCallbacks()[pin].reset();
+}
+
+void attachInterrupt(uint8_t pin, void (*)(void), int) { detachInterrupt(pin); }
+
+void attachInterruptArg(uint8_t pin, void (*)(void*), void*, int) {
+  detachInterrupt(pin);
+}
 void enableInterrupt(uint8_t) {}
 void disableInterrupt(uint8_t) {}
 

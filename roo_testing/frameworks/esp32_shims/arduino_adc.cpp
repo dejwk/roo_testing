@@ -40,7 +40,7 @@ uint16_t analogRead(uint8_t pin) {
   return scale(FakeEsp32().adc(unit).convert(channel));
 }
 
-uint32_t analogReadMilliVolts(uint8_t pin) {
+int32_t analogReadMilliVolts(uint8_t pin) {
   const uint32_t maximum = (1u << read_width) - 1;
   if (!maximum) return 0;
   const double raw = static_cast<double>(analogRead(pin)) * 4095.0 / maximum;
@@ -70,7 +70,7 @@ uint32_t analogReadMilliVolts(uint8_t pin) {
       }
     }
   }
-  return static_cast<uint32_t>(volts * 1000.0 + 0.5);
+  return static_cast<int32_t>(volts * 1000.0 + 0.5);
 }
 
 void analogReadResolution(uint8_t bits) {

@@ -60,6 +60,8 @@
 #include "esp32c5/rom/rtc.h"
 #elif CONFIG_IDF_TARGET_ESP32C61
 #include "esp32c61/rom/rtc.h"
+#elif CONFIG_IDF_TARGET_ESP32S31
+#include "esp32s31/rom/rtc.h"
 #else
 #error Target CONFIG_IDF_TARGET is not supported
 #endif
@@ -234,6 +236,11 @@ void initVariant() {}
 void init() __attribute__((weak));
 void init() {}
 
+/* Variant hook for USBHost.begin() — keep the empty default in this C file, not
+ * USBHost.cpp. A same-TU C++ empty body gets inlined and the override never runs. */
+void USBHostBoardInit(void) __attribute__((weak));
+void USBHostBoardInit(void) {}
+
 #ifdef CONFIG_APP_ROLLBACK_ENABLE
 /**
  * @brief Verify the OTA image after boot
@@ -289,9 +296,6 @@ bool verifyRollbackLater() {
 #endif
 
 #if (defined(CONFIG_BLUEDROID_ENABLED) || defined(CONFIG_NIMBLE_ENABLED)) && SOC_BT_SUPPORTED && __has_include("esp_bt.h")
-// declared here, defined in esp32-hal-bt.c (weak so users can override)
-extern bool _btInUse_default(void);
-extern bool btInUse(void);
 extern bool btClassicInUse(void);
 extern bool bleInUse(void);
 #endif
@@ -346,11 +350,10 @@ void initArduino() {
     log_e("Failed to initialize NVS! Error: %d", err);
   }
 #if (defined(CONFIG_BLUEDROID_ENABLED) || defined(CONFIG_NIMBLE_ENABLED)) && CONFIG_BT_CONTROLLER_ENABLED && SOC_BT_SUPPORTED && __has_include("esp_bt.h")
-  bool userOverriddenBtInUse = ((void *)btInUse != (void *)_btInUse_default);
-  if (!btClassicInUse() && !(userOverriddenBtInUse && btInUse())) {
+  if (!btClassicInUse()) {
     btMemRelease(BT_MODE_CLASSIC_BT);
   }
-  if (!bleInUse() && !(userOverriddenBtInUse && btInUse())) {
+  if (!bleInUse()) {
     btMemRelease(BT_MODE_BLE);
   }
 #endif

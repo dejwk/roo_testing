@@ -43,6 +43,11 @@ std::array<uart_t, SOC_UART_NUM> buses = [] {
 }();
 int debug_uart = -1;
 bool valid(uint8_t number) { return number < buses.size(); }
+
+// Another peripheral may have taken a boot console pad before Serial.begin().
+void ReleasePad(int8_t pin, peripheral_bus_type_t type, uart_t* uart) {
+  if (pin >= 0 && perimanGetPinBus(pin, type) == uart) perimanClearPinBus(pin);
+}
 }  // namespace
 
 extern "C" {
@@ -80,8 +85,8 @@ uart_t* uartBegin(uint8_t number, uint32_t baudrate, uint32_t config,
 void uartEnd(uint8_t number) {
   if (!valid(number)) return;
   uart_t& uart = buses[number];
-  if (uart.rx_pin >= 0) perimanClearPinBus(uart.rx_pin);
-  if (uart.tx_pin >= 0) perimanClearPinBus(uart.tx_pin);
+  ReleasePad(uart.rx_pin, ESP32_BUS_TYPE_UART_RX, &uart);
+  ReleasePad(uart.tx_pin, ESP32_BUS_TYPE_UART_TX, &uart);
   if (uart.cts_pin >= 0) perimanClearPinBus(uart.cts_pin);
   if (uart.rts_pin >= 0) perimanClearPinBus(uart.rts_pin);
   uart.installed = false;
@@ -180,6 +185,24 @@ void uartSetDebug(uart_t* uart) { debug_uart = uart ? uart->number : -1; }
 int uartGetDebug() { return debug_uart; }
 bool uartIsDriverInstalled(uart_t* uart) { return uart && uart->installed; }
 
+// Record boot console ownership without starting a driver or taking pads
+// already claimed by a sketch's global constructors.
+void uartRegisterConsolePins(int8_t rx_pin, int8_t tx_pin) {
+  uart_t& uart = buses[0];
+  if (uart.installed) {
+    uartSetPins(0, rx_pin, tx_pin, -1, -1);
+    return;
+  }
+  if (rx_pin >= 0 && perimanGetPinBusType(rx_pin) == ESP32_BUS_TYPE_INIT &&
+      perimanSetPinBus(rx_pin, ESP32_BUS_TYPE_UART_RX, &uart, 0, -1)) {
+    uart.rx_pin = rx_pin;
+  }
+  if (tx_pin >= 0 && perimanGetPinBusType(tx_pin) == ESP32_BUS_TYPE_INIT &&
+      perimanSetPinBus(tx_pin, ESP32_BUS_TYPE_UART_TX, &uart, 0, -1)) {
+    uart.tx_pin = tx_pin;
+  }
+}
+
 bool uartSetPins(uint8_t number, int8_t rx_pin, int8_t tx_pin, int8_t cts_pin,
                  int8_t rts_pin) {
   if (!valid(number) ||
@@ -192,14 +215,14 @@ bool uartSetPins(uint8_t number, int8_t rx_pin, int8_t tx_pin, int8_t cts_pin,
   uart_t& uart = buses[number];
   if (rx_pin >= 0) {
     if (uart.rx_pin >= 0 && uart.rx_pin != rx_pin)
-      perimanClearPinBus(uart.rx_pin);
+      ReleasePad(uart.rx_pin, ESP32_BUS_TYPE_UART_RX, &uart);
     uart.rx_pin = rx_pin;
     FakeEsp32().in_matrix.assign(rx_pin, kRxSignals[number], false);
     perimanSetPinBus(rx_pin, ESP32_BUS_TYPE_UART_RX, &uart, number, -1);
   }
   if (tx_pin >= 0) {
     if (uart.tx_pin >= 0 && uart.tx_pin != tx_pin)
-      perimanClearPinBus(uart.tx_pin);
+      ReleasePad(uart.tx_pin, ESP32_BUS_TYPE_UART_TX, &uart);
     uart.tx_pin = tx_pin;
     FakeEsp32().out_matrix.assign(tx_pin, kTxSignals[number], false, false);
     perimanSetPinBus(tx_pin, ESP32_BUS_TYPE_UART_TX, &uart, number, -1);

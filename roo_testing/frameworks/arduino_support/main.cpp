@@ -10,6 +10,9 @@ void RunSketch(void*) {
   if (roo_testing::esp32_shims::InitializeEspTimerForHost() != ESP_OK) {
     std::abort();
   }
+#if !defined(NO_GLOBAL_INSTANCES) && !defined(NO_GLOBAL_SERIAL)
+  uartRegisterConsolePins(SOC_RX0, SOC_TX0);
+#endif
   setup();
   for (;;) {
     loop();

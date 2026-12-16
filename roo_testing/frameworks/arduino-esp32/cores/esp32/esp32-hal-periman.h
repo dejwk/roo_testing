@@ -98,11 +98,12 @@ typedef enum {
   ESP32_BUS_TYPE_ETHERNET_SPI,  // IO is used as ETHERNET SPI pin
 #endif
 #if CONFIG_ETH_USE_ESP32_EMAC
-  ESP32_BUS_TYPE_ETHERNET_RMII,  // IO is used as ETHERNET RMII pin
-  ESP32_BUS_TYPE_ETHERNET_CLK,   // IO is used as ETHERNET CLK pin
-  ESP32_BUS_TYPE_ETHERNET_MCD,   // IO is used as ETHERNET MCD pin
-  ESP32_BUS_TYPE_ETHERNET_MDIO,  // IO is used as ETHERNET MDIO pin
-  ESP32_BUS_TYPE_ETHERNET_PWR,   // IO is used as ETHERNET PWR pin
+  ESP32_BUS_TYPE_ETHERNET_RMII,                               // IO is used as ETHERNET RMII pin
+  ESP32_BUS_TYPE_ETHERNET_CLK,                                // IO is used as ETHERNET CLK pin
+  ESP32_BUS_TYPE_ETHERNET_MDC,                                // IO is used as ETHERNET MDC (Management Data Clock) pin
+  ESP32_BUS_TYPE_ETHERNET_MCD = ESP32_BUS_TYPE_ETHERNET_MDC,  // Deprecated alias for backward compatibility
+  ESP32_BUS_TYPE_ETHERNET_MDIO,                               // IO is used as ETHERNET MDIO pin
+  ESP32_BUS_TYPE_ETHERNET_PWR,                                // IO is used as ETHERNET PWR pin
 #endif
 #if CONFIG_LWIP_PPP_SUPPORT
   ESP32_BUS_TYPE_PPP_TX,   // IO is used as PPP Modem TX pin
@@ -136,6 +137,10 @@ typedef enum {
   ESP32_BUS_TYPE_VIDEO_SCCB_SDA,    // IO is used as ESP Video SCCB SDA pin
   ESP32_BUS_TYPE_VIDEO_CAM_RESET,   // IO is used as ESP Video camera RESET pin
   ESP32_BUS_TYPE_VIDEO_CAM_PWDN,    // IO is used as ESP Video camera PWDN pin
+#endif
+#if SOC_PARLIO_SUPPORTED
+  ESP32_BUS_TYPE_PARLIO_TX,  // IO is used as PARLIO TX data pin
+  ESP32_BUS_TYPE_PARLIO_RX,  // IO is used as PARLIO RX data pin
 #endif
   ESP32_BUS_TYPE_MAX
 } peripheral_bus_type_t;

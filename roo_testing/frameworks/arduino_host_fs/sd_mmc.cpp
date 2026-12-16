@@ -47,7 +47,8 @@ bool SDMMCFS::setPins(int clk, int cmd, int d0, int d1, int d2, int d3) {
   return true;
 }
 
-#ifdef SOC_SDMMC_IO_POWER_EXTERNAL
+#if defined(SOC_SDMMC_IO_POWER_EXTERNAL) || \
+    defined(SOC_SDMMC_IO_UHS_POWER_EXTERNAL)
 bool SDMMCFS::setPowerChannel(int power_channel) {
   if (_pdrv != 0xFF) {
     log_e("SD_MMC.setPowerChannel must be called before SD_MMC.begin");
@@ -95,6 +96,13 @@ uint64_t SDMMCFS::usedBytes() { return _pdrv == 0xFF ? 0 : kUsedBytes; }
 int SDMMCFS::sectorSize() { return _pdrv == 0xFF ? 0 : kSectorSize; }
 
 int SDMMCFS::numSectors() { return _pdrv == 0xFF ? 0 : kSectorCount; }
+
+// Host mounts have no physical card clock or negotiated signaling mode.
+int SDMMCFS::cardClockKHz() { return 0; }
+
+bool SDMMCFS::cardIsDDR() { return false; }
+
+bool SDMMCFS::cardIsUHS1() { return false; }
 
 bool SDMMCFS::readRAW(uint8_t *buffer, uint32_t sector) {
   (void)buffer;

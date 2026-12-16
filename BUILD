@@ -78,6 +78,7 @@ test_suite(
         "//roo_testing/frameworks/esp32_shims:idf_component_link_test",
         "//roo_testing/frameworks/esp32_shims:idf_sd_compat_test",
         "//test:arduino_console_test",
+        "//test:arduino_core_api_test",
         "//test:arduino_wifi_scan_test",
         "//roo_testing/frameworks/esp32_shims:wifi_compat_test",
         "//test:arduino_environment_test",

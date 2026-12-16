@@ -1,22 +1,28 @@
-#include "esp32-hal-timer.h"
-
 #include <algorithm>
+#include <memory>
 #include <mutex>
+#include <utility>
 
+#include "FunctionalInterrupt.h"
+#include "esp32-hal-timer.h"
 #include "roo_testing/system/timer.h"
 
 struct timer_struct_t {
+  explicit timer_struct_t(uint32_t hz)
+      : frequency(hz), started_at(system_time_get_micros()) {}
+
   std::mutex mutex;
   uint32_t frequency;
-  uint64_t value;
+  uint64_t value = 0;
   int64_t started_at;
-  bool running;
-  void (*callback)(void *);
-  void *callback_arg;
-  bool callback_has_arg;
-  uint64_t alarm;
-  bool autoreload;
-  uint64_t reload_count;
+  bool running = true;
+  void (*callback)(void*) = nullptr;
+  void* callback_arg = nullptr;
+  bool callback_has_arg = false;
+  uint64_t alarm = 0;
+  bool autoreload = false;
+  uint64_t reload_count = 0;
+  std::unique_ptr<InterruptArgStructure> functional_callback;
 };
 
 namespace {
@@ -34,8 +40,7 @@ extern "C" {
 
 hw_timer_t *timerBegin(uint32_t frequency) {
   if (frequency == 0) return nullptr;
-  return new timer_struct_t{{}, frequency, 0, system_time_get_micros(), true,
-                            nullptr, nullptr, false, 0, false, 0};
+  return new timer_struct_t(frequency);
 }
 
 void timerEnd(hw_timer_t *timer) { delete timer; }
@@ -82,20 +87,33 @@ uint32_t timerGetFrequency(hw_timer_t *timer) { return timer ? timer->frequency 
 
 void timerAttachInterrupt(hw_timer_t *timer, void (*callback)(void)) {
   if (!timer) return;
+  timer->functional_callback.reset();
   timer->callback = reinterpret_cast<void (*)(void *)>(callback);
   timer->callback_arg = nullptr;
   timer->callback_has_arg = false;
 }
 
-void timerAttachInterruptArg(hw_timer_t *timer, void (*callback)(void *), void *arg) {
-  if (!timer) return;
+// FunctionalInterrupt.cpp transfers ownership only for the std::function
+// overload.
+void __timerAttachInterruptFunctionalArg(hw_timer_t* timer,
+                                         void (*callback)(void*), void* arg,
+                                         bool functional) {
+  std::unique_ptr<InterruptArgStructure> owned(
+      functional ? static_cast<InterruptArgStructure*>(arg) : nullptr);
+  if (timer == nullptr) return;
+  timer->functional_callback = std::move(owned);
   timer->callback = callback;
   timer->callback_arg = arg;
   timer->callback_has_arg = true;
 }
 
-void timerDetachInterrupt(hw_timer_t *timer) {
-  if (timer) timer->callback = nullptr;
+void timerAttachInterruptArg(hw_timer_t* timer, void (*callback)(void*),
+                             void* arg) {
+  __timerAttachInterruptFunctionalArg(timer, callback, arg, false);
+}
+
+void timerDetachInterrupt(hw_timer_t* timer) {
+  timerAttachInterruptArg(timer, nullptr, nullptr);
 }
 
 void timerAlarm(hw_timer_t *timer, uint64_t alarm_value, bool autoreload,

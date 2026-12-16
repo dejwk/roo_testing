@@ -19,7 +19,7 @@ namespace {
 arduino_panic_handler_t panic_handler = nullptr;
 void* panic_arg = nullptr;
 uint32_t cpu_frequency_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ;
-bool bluetooth_started = false;
+bt_mode bluetooth_mode = BT_MODE_DEFAULT;
 bool ble_memory_released = false;
 bool classic_memory_released = false;
 uint32_t analog_frequency[SOC_GPIO_PIN_COUNT] = {};
@@ -35,7 +35,7 @@ std::vector<ApbCallback> apb_callbacks;
 
 extern "C" {
 
-// Arduino 3.3.11 uses these flags to keep Bluetooth memory when a Bluetooth
+// Arduino uses these flags to keep Bluetooth memory when a Bluetooth
 // library is linked.  The host does not allocate controller memory, but it
 // still exposes the public bookkeeping API so portable code sees the same
 // lifecycle.
@@ -144,7 +144,7 @@ bool setCpuFrequencyMhz(uint32_t frequency) {
     entry.callback(entry.arg, APB_AFTER_CHANGE, old_apb, getApbFrequency());
   return true;
 }
-const char* getSupportedCpuFrequencyMhz(uint8_t) {
+const char* getSupportedCpuFrequencyMhz(void) {
 #if CONFIG_IDF_TARGET_ESP32C3
   return "160,80,40,20,10";
 #else
@@ -165,21 +165,33 @@ void* ps_malloc(size_t size) { return malloc(size); }
 void* ps_calloc(size_t count, size_t size) { return calloc(count, size); }
 void* ps_realloc(void* ptr, size_t size) { return realloc(ptr, size); }
 
-bool _btInUse_default(void) { return false; }
-bool btInUse(void) { return bluetooth_started; }
 bool btClassicInUse(void) { return _btClassicLibraryInUse; }
 bool bleInUse(void) { return _bleLibraryInUse; }
-bool btStarted() { return bluetooth_started; }
-bool btStart() {
-  bluetooth_started = true;
+bool btStarted() { return bluetooth_mode != BT_MODE_DEFAULT; }
+
+bt_mode btGetMode() { return bluetooth_mode; }
+
+// Mirror the core's no-Bluedroid build. No host stack is running.
+bool btBluedroidHostAcquire() { return true; }
+
+bt_host_release_result_t btBluedroidHostRelease() { return BT_HOST_STOPPED; }
+
+void btBluedroidHostFinalize() {}
+
+bool btStart() { return btStartMode(BT_MODE_DEFAULT); }
+
+bool btStartMode(bt_mode mode) {
+#if CONFIG_IDF_TARGET_ESP32
+  constexpr bt_mode kDefaultMode = BT_MODE_BTDM;
+#else
+  constexpr bt_mode kDefaultMode = BT_MODE_BLE;
+#endif
+  bluetooth_mode = mode == BT_MODE_DEFAULT ? kDefaultMode : mode;
   return true;
 }
-bool btStartMode(bt_mode) {
-  bluetooth_started = true;
-  return true;
-}
+
 bool btStop() {
-  bluetooth_started = false;
+  bluetooth_mode = BT_MODE_DEFAULT;
   return true;
 }
 

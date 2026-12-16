@@ -18,6 +18,8 @@ cc_library(
 cc_library(
     name = "esp32",
     srcs = [
+        "BTAddress.cpp",
+        "BTStatus.cpp",
         "ColorFormat.c",
         "FunctionalInterrupt.cpp",
         "HEXBuilder.cpp",

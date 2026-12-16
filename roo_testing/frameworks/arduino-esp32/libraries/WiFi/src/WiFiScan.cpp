@@ -155,11 +155,13 @@ void *WiFiScanClass::_getScanInfoByIndex(int i) {
  *          -2 if scan not triggered
  */
 int16_t WiFiScanClass::scanComplete() {
-  if (WiFiGenericClass::getStatusBits() & WIFI_SCAN_DONE_BIT) {
+  // The event task can set DONE and clear SCANNING between two reads.
+  const int status = WiFiGenericClass::getStatusBits();
+  if ((status & WIFI_SCAN_DONE_BIT) != 0) {
     return WiFiScanClass::_scanCount;
   }
 
-  if (WiFiGenericClass::getStatusBits() & WIFI_SCANNING_BIT) {
+  if ((status & WIFI_SCANNING_BIT) != 0) {
     // Check if the delay expired, return WIFI_SCAN_FAILED in this case
     if ((millis() - WiFiScanClass::_scanStarted) > WiFiScanClass::_scanTimeout) {
       WiFiGenericClass::clearStatusBits(WIFI_SCANNING_BIT);

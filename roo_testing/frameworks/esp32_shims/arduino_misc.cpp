@@ -7,7 +7,6 @@
 
 #include "esp32-hal-bt.h"
 #include "esp32-hal-cpu.h"
-#include "esp32-hal-ledc.h"
 #include "esp32-hal-psram.h"
 #include "esp32-hal.h"
 #include "freertos/FreeRTOS.h"
@@ -22,8 +21,6 @@ uint32_t cpu_frequency_mhz = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ;
 bt_mode bluetooth_mode = BT_MODE_DEFAULT;
 bool ble_memory_released = false;
 bool classic_memory_released = false;
-uint32_t analog_frequency[SOC_GPIO_PIN_COUNT] = {};
-uint8_t analog_resolution[SOC_GPIO_PIN_COUNT] = {};
 
 struct ApbCallback {
   void* arg;
@@ -57,29 +54,6 @@ void delayMicroseconds(uint32_t microseconds) {
     return;
   }
   system_time_delay_micros(microseconds);
-}
-
-void analogWrite(uint8_t pin, int value) {
-  if (pin >= SOC_GPIO_PIN_COUNT) return;
-  if (!ledcReadFreq(pin)) {
-    ledcAttach(pin, analog_frequency[pin] ? analog_frequency[pin] : 1000,
-               analog_resolution[pin] ? analog_resolution[pin] : 8);
-  }
-  ledcWrite(pin, std::max(0, value));
-}
-void analogWriteFrequency(uint8_t pin, uint32_t frequency) {
-  if (pin >= SOC_GPIO_PIN_COUNT || frequency == 0) return;
-  analog_frequency[pin] = frequency;
-  if (ledcReadFreq(pin))
-    ledcChangeFrequency(pin, frequency,
-                        analog_resolution[pin] ? analog_resolution[pin] : 8);
-}
-void analogWriteResolution(uint8_t pin, uint8_t bits) {
-  if (pin >= SOC_GPIO_PIN_COUNT || bits == 0 || bits > 20) return;
-  analog_resolution[pin] = bits;
-  if (ledcReadFreq(pin))
-    ledcChangeFrequency(
-        pin, analog_frequency[pin] ? analog_frequency[pin] : 1000, bits);
 }
 
 float temperatureRead() { return 25.0f; }

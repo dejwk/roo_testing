@@ -30,7 +30,7 @@ setters stage state and `ledc_update_duty()` commits it.
 implements the Arduino-ESP32 LEDC facade with per-channel frequency/resolution
 state. The host facade does not emulate the hardware timer allocator.
 
-The vendored [ESP-IDF 6.0.2 LEDC
+The vendored [ESP-IDF 6.1.1 LEDC
 driver](../roo_testing/frameworks/esp-idf/components/esp_driver_ledc/src/ledc.c)
 serializes supported fade and duty changes per channel on classic ESP32.
 `LEDC_FADE_NO_WAIT` returns from the fade-start call, but the fade keeps the
@@ -190,9 +190,10 @@ Active channels use 0 V and `VoltageDigitalHigh()` as rails. Let
 
 - Native ESP-IDF duty is `duty_count / period_counts`; full on is the valid raw
   count `period_counts`.
-- For Arduino resolutions above one bit, a public duty at or above
-  `period_counts - 1` maps to `period_counts`. Therefore 8-bit duty 255 is full
-  on and `ledcRead()` returns mapped count 256.
+- Arduino 4 LEDC writes and fades use the same raw range and clamp larger
+  counts to `period_counts`. At 8 bits, 255 produces 255/256 duty and 256
+  produces full duty. Only `analogWrite()` maps `period_counts - 1` to full
+  duty. Negative analog writes leave the pin and its current duty unchanged.
 - Timer frequency becomes carrier frequency.
 - ESP-IDF `hpoint / period_counts` becomes pulse-start phase.
 - Output inversion changes square polarity but not duty readback.
@@ -704,7 +705,7 @@ and shim docs. Compile the shared steady-state cases into
 
 Proposed commit: `Publish Arduino LEDC PWM through fake GPIO`
 
-Validation: run Arduino LEDC tests for attach/write/read, 255-to-256 full-on,
+Validation: run Arduino LEDC tests for attach/write/read, 255/256 duty, full-on,
 tone/note, frequency/resolution, inversion, channel reuse, and detach.
 
 ### Phase 3: Internal fade and ordered-completion engine

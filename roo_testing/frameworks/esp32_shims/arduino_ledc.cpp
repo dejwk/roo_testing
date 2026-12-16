@@ -15,6 +15,8 @@
 #include "soc/interrupts.h"
 
 namespace {
+uint8_t analog_resolution = 8;
+uint32_t analog_frequency = 1000;
 constexpr size_t kPins = SOC_GPIO_PIN_COUNT;
 constexpr size_t kChannels = SOC_LEDC_CHANNEL_NUM;
 
@@ -48,19 +50,6 @@ Channel* forPin(uint8_t pin) {
 
 uint32_t PeriodCounts(uint8_t resolution) { return uint32_t{1} << resolution; }
 
-uint32_t MappedDuty(const Channel& channel) {
-  const uint32_t period = PeriodCounts(channel.resolution);
-  if (channel.resolution > 1 && channel.duty >= period - 1) return period;
-  return std::min(channel.duty, period);
-}
-
-uint32_t MappedDuty(uint8_t resolution, uint32_t duty) {
-  Channel channel;
-  channel.resolution = resolution;
-  channel.duty = duty;
-  return MappedDuty(channel);
-}
-
 roo_testing_transducers::VoltageSignal BuildSignal(const Channel& channel) {
   using roo_testing_transducers::ConstantDuty;
   using roo_testing_transducers::VoltageDigitalHigh;
@@ -70,11 +59,11 @@ roo_testing_transducers::VoltageSignal BuildSignal(const Channel& channel) {
     return VoltageSignal::Constant(channel.inverted ? VoltageDigitalHigh()
                                                     : 0.0f);
   }
-  return VoltageSignal::Square(
-      0.0f, VoltageDigitalHigh(), channel.frequency,
-      ConstantDuty{static_cast<double>(MappedDuty(channel)) /
-                   PeriodCounts(channel.resolution)},
-      channel.carrier_origin_us, 0.0, channel.inverted);
+  return VoltageSignal::Square(0.0f, VoltageDigitalHigh(), channel.frequency,
+                               ConstantDuty{static_cast<double>(channel.duty) /
+                                            PeriodCounts(channel.resolution)},
+                               channel.carrier_origin_us, 0.0,
+                               channel.inverted);
 }
 
 void Publish(const Channel& channel) {
@@ -138,9 +127,8 @@ bool StartFade(uint8_t pin, uint32_t start_duty, uint32_t target_duty,
     return false;
   }
   const uint32_t period = PeriodCounts(state->resolution);
-  const uint32_t start = MappedDuty(state->resolution, start_duty);
-  const uint32_t target = MappedDuty(state->resolution, target_duty);
-  if (start > period || target > period) return false;
+  const uint32_t start = std::min(start_duty, period);
+  const uint32_t target = std::min(target_duty, period);
   const uint8_t channel = static_cast<uint8_t>(pin_channel[pin]);
   state->duty = start;
   state->callback = callback;
@@ -206,10 +194,41 @@ bool ledcAttach(uint8_t pin, uint32_t frequency, uint8_t resolution) {
   return false;
 }
 
+// Only analogWrite maps the largest Arduino value to a full period. A
+// pre-attached LEDC channel can have a different resolution from the default.
+void analogWrite(uint8_t pin, int value) {
+  if (value < 0 || !roo_testing::soc::IsOutputPin(pin)) return;
+  if (forPin(pin) == nullptr &&
+      !ledcAttach(pin, analog_frequency, analog_resolution)) {
+    return;
+  }
+  const uint32_t period = PeriodCounts(forPin(pin)->resolution);
+  const uint32_t duty = static_cast<uint32_t>(value);
+  ledcWrite(pin, duty >= period - 1 ? period : duty);
+}
+
+void analogWriteFrequency(uint8_t pin, uint32_t frequency) {
+  if (pin >= kPins || frequency == 0) return;
+  if (forPin(pin) != nullptr &&
+      ledcChangeFrequency(pin, frequency, analog_resolution) == 0) {
+    return;
+  }
+  analog_frequency = frequency;
+}
+
+void analogWriteResolution(uint8_t pin, uint8_t bits) {
+  if (pin >= kPins || bits == 0 || bits > SOC_LEDC_TIMER_BIT_WIDTH) return;
+  if (forPin(pin) != nullptr &&
+      ledcChangeFrequency(pin, analog_frequency, bits) == 0) {
+    return;
+  }
+  analog_resolution = bits;
+}
+
 bool ledcWrite(uint8_t pin, uint32_t duty) {
   Channel* state = forPin(pin);
   if (!state || FadeActive(pin_channel[pin])) return false;
-  state->duty = duty;
+  state->duty = std::min(duty, PeriodCounts(state->resolution));
   Publish(*state);
   return true;
 }
@@ -218,7 +237,8 @@ bool ledcWriteChannel(uint8_t channel, uint32_t duty) {
       FadeActive(channel)) {
     return false;
   }
-  channels[channel].duty = duty;
+  channels[channel].duty =
+      std::min(duty, PeriodCounts(channels[channel].resolution));
   Publish(channels[channel]);
   return true;
 }
@@ -242,7 +262,7 @@ uint32_t ledcRead(uint8_t pin) {
   if (state == nullptr) return 0;
   const uint8_t channel = static_cast<uint8_t>(pin_channel[pin]);
   const LedcFadeEngine::Snapshot fade = fade_engine.snapshot(channel);
-  return fade.gate_held ? fade.duty : MappedDuty(*state);
+  return fade.gate_held ? fade.duty : state->duty;
 }
 uint32_t ledcReadFreq(uint8_t pin) {
   Channel* state = forPin(pin);
@@ -267,6 +287,7 @@ uint32_t ledcChangeFrequency(uint8_t pin, uint32_t frequency,
   }
   state->frequency = frequency;
   state->resolution = resolution;
+  state->duty = std::min(state->duty, PeriodCounts(resolution));
   state->carrier_origin_us = system_time_get_micros();
   Publish(*state);
   return frequency;

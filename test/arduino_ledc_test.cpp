@@ -58,7 +58,7 @@ TEST_F(ArduinoLedcTest, StartsFadesAndRejectsConcurrentFade) {
 TEST_F(ArduinoLedcTest, ZeroDurationFadeCompletesAndInvokesCallbacks) {
   ASSERT_TRUE(ledcAttach(3, 1000, 8));
   callback_invoked = false;
-  EXPECT_TRUE(ledcFadeWithInterrupt(3, 0, 255, 0, FadeCallback));
+  EXPECT_TRUE(ledcFadeWithInterrupt(3, 0, 256, 0, FadeCallback));
   EXPECT_EQ(256U, ledcRead(3));
   EXPECT_TRUE(callback_invoked);
 }
@@ -89,17 +89,47 @@ TEST_F(ArduinoLedcTest, FadePublishesEnvelopeAndMaterializesReadback) {
 TEST_F(ArduinoLedcTest, PublishesMappedDutyAndAnalogWriteOutput) {
   ASSERT_TRUE(ledcAttachChannel(5, 1000, 8, 1));
   ASSERT_TRUE(ledcWrite(5, 255));
+  EXPECT_EQ(255U, ledcRead(5));
+  EXPECT_DOUBLE_EQ(
+      255.0 / 256.0,
+      std::get<roo_testing_transducers::ConstantDuty>(SquareSignal(5).duty)
+          .duty);
+  ASSERT_TRUE(ledcWriteChannel(1, 257));
   EXPECT_EQ(256U, ledcRead(5));
   const auto full_on = SquareSignal(5);
   EXPECT_DOUBLE_EQ(
       1.0, std::get<roo_testing_transducers::ConstantDuty>(full_on.duty).duty);
 
+  ASSERT_TRUE(ledcFade(5, 0, 255, 0));
+  EXPECT_EQ(255U, ledcRead(5));
+  analogWrite(6, -1);
+  EXPECT_EQ(0U, ledcReadFreq(6));
+  analogWrite(6, 255);
+  analogWrite(6, -1);
+  EXPECT_EQ(256U, ledcRead(6));
   analogWrite(6, 127);
   EXPECT_EQ(127U, ledcRead(6));
   const auto analog = SquareSignal(6);
   EXPECT_DOUBLE_EQ(
       127.0 / 256.0,
       std::get<roo_testing_transducers::ConstantDuty>(analog.duty).duty);
+}
+
+// Verifies analog defaults apply to new pins and existing channels keep
+// their own full-duty threshold.
+TEST_F(ArduinoLedcTest, UsesAttachedChannelResolutionForAnalogWrites) {
+  ASSERT_TRUE(ledcAttach(5, 1000, 10));
+  analogWriteResolution(6, 4);
+  analogWriteFrequency(6, 2000);
+  analogWrite(7, 15);
+  EXPECT_EQ(2000U, ledcReadFreq(7));
+  EXPECT_EQ(16U, ledcRead(7));
+  analogWrite(5, 255);
+  EXPECT_EQ(255U, ledcRead(5));
+  analogWrite(5, 1023);
+  EXPECT_EQ(1024U, ledcRead(5));
+  analogWriteResolution(6, 8);
+  analogWriteFrequency(6, 1000);
 }
 
 // Verifies tone/note frequency and the inverted idle voltage.

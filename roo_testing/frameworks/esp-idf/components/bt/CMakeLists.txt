@@ -61,6 +61,22 @@ if(CONFIG_IDF_DOC_BUILD OR CONFIG_BT_ENABLED)
     list(APPEND srcs ${ble_mesh_srcs})
     list(APPEND include_dirs ${ble_mesh_include_dirs})
 
+    # BLE ISO (host shim + ISO transport, reusable by BLE Audio / HID-over-ISO / etc.)
+    add_subdirectory(esp_ble_iso)
+    list(APPEND srcs ${ble_iso_srcs})
+    list(APPEND include_dirs ${ble_iso_include_dirs})
+
+    # BLE Audio
+    add_subdirectory(esp_ble_audio)
+    list(APPEND srcs ${ble_audio_srcs})
+    list(APPEND include_dirs ${ble_audio_include_dirs})
+    list(APPEND ldscripts ${ble_audio_ldscripts})
+
+    # BLE profiles (host-agnostic profile cores + shared profile infrastructure)
+    add_subdirectory(ble_profiles)
+    list(APPEND srcs ${ble_profiles_srcs})
+    list(APPEND include_dirs ${ble_profiles_include_dirs})
+
     # When log compression is enabled, selected logs are replaced
     # by auto-generated macros that emit pre-encoded data.
     # This eliminates the original format strings, reducing firmware size and
@@ -81,6 +97,7 @@ set(bt_priv_requires
     esp_ringbuf
     esp_gdbstub
     esp_security
+    esp_event
 )
 
 idf_component_register(SRCS "${srcs}"
@@ -105,6 +122,7 @@ if(CONFIG_BT_ENABLED)
     set_bluedroid_host_compile_flags()
     set_nimble_host_compile_flags()
     register_ble_mesh_libs()
+    register_ble_audio_libs()
 
     register_log_compression_dependency()
     wrap_uart_log_tx_interface()

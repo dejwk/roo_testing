@@ -27,10 +27,6 @@
 extern "C" {
 #endif
 
-#ifndef _SYS_TYPES_FD_SET
-#error "VFS should be used with FD_SETSIZE and FD_SET from sys/types.h"
-#endif
-
 #ifndef __DOXYGEN__
 #  pragma push_macro("deprecated")
 #  undef deprecated

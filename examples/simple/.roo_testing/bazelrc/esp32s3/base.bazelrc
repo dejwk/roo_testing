@@ -13,7 +13,7 @@ build:roo_testing_esp32s3_base --copt=-DROO_TESTING_RUNTIME_FREERTOS=1
 
 # ESP-IDF frontend and version.
 build:roo_testing_esp32s3_base --copt=-DESP_PLATFORM=1
-build:roo_testing_esp32s3_base --copt=-DIDF_VER=\"v6.0.2\"
+build:roo_testing_esp32s3_base --copt=-DIDF_VER=\"v6.1.1\"
 
 # Concrete ESP32 SoC and architecture.
 build:roo_testing_esp32s3_base --copt=-DCONFIG_IDF_FIRMWARE_CHIP_ID=0x0009

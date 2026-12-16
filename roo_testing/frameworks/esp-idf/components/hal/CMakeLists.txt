@@ -3,6 +3,7 @@ idf_build_get_property(esp_tee_build ESP_TEE_BUILD)
 
 set(srcs "hal_utils.c")
 set(includes "platform_port/include")
+set(priv_include)
 set(requires)
 
 # target specific include must be added before the generic one
@@ -36,18 +37,6 @@ endif()
 if(NOT esp_tee_build AND NOT BOOTLOADER_BUILD)
     list(APPEND srcs "color_hal.c")
 
-    if(CONFIG_SOC_SYSTIMER_SUPPORTED AND NOT CONFIG_HAL_SYSTIMER_USE_ROM_IMPL)
-        list(APPEND srcs "systimer_hal.c")
-    endif()
-
-    if(CONFIG_SOC_I3C_MASTER_SUPPORTED)
-        list(APPEND srcs "i3c_master_hal.c")
-    endif()
-
-    if(CONFIG_ETH_USE_ESP32_EMAC)
-        list(APPEND srcs "emac_hal.c")
-    endif()
-
     if(CONFIG_SOC_ETM_SUPPORTED)
         list(APPEND srcs "etm_hal.c" "${target}/etm_periph.c")
     endif()
@@ -55,14 +44,12 @@ if(NOT esp_tee_build AND NOT BOOTLOADER_BUILD)
     if(CONFIG_SOC_MODEM_CLOCK_IS_INDEPENDENT AND CONFIG_SOC_MODEM_CLOCK_SUPPORTED)
         list(APPEND srcs "${target}/modem_clock_hal.c")
     endif()
-
 endif()
 
 idf_component_register(SRCS ${srcs}
                        INCLUDE_DIRS ${includes}
                        PRIV_INCLUDE_DIRS ${priv_include}
                        REQUIRES ${requires}
-                       PRIV_REQUIRES esp_hal_gpio
                        LDFRAGMENTS linker.lf)
 
 if(CONFIG_HAL_DEFAULT_ASSERTION_LEVEL EQUAL 1)

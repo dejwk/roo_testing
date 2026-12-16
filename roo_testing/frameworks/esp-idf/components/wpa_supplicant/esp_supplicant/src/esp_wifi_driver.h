@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2019-2025 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2019-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -120,6 +120,21 @@ typedef struct {
     uint8_t rsnxe_capa;
 } wifi_wpa_ie_t;
 
+typedef struct {
+    void **sm;
+    u8 *bssid;
+    u8 *wpa_ie;
+    u8 *rsnxe;
+    bool *pmf_enable;
+    uint8_t *pairwise_cipher;
+    uint8_t *rsn_selection_ie;
+    uint8_t *owe_dhie;
+    int subtype;
+    u16 rsnxe_len;
+    u8 wpa_ie_len;
+    u8 owe_dh_len;
+} wpa_station_join_param_t;
+
 struct wpa_funcs {
     bool (*wpa_sta_init)(void);
     bool (*wpa_sta_deinit)(void);
@@ -130,7 +145,7 @@ struct wpa_funcs {
     bool (*wpa_sta_in_4way_handshake)(void);
     void *(*wpa_ap_init)(void);
     bool (*wpa_ap_deinit)(void *data);
-    bool (*wpa_ap_join)(void **sm, u8 *bssid, u8 *wpa_ie, u8 wpa_ie_len, u8* rsnxe, u16 rsnxe_len, bool *pmf_enable, int subtype, uint8_t *pairwise_cipher, uint8_t *rsn_selection_ie);
+    bool (*wpa_ap_join)(wpa_station_join_param_t *join);
     bool (*wpa_ap_remove)(u8 *bssid);
     uint8_t *(*wpa_ap_get_wpa_ie)(size_t *len);
     bool (*wpa_ap_rx_eapol)(void *hapd_data, void *sm, u8 *data, size_t data_len);
@@ -148,6 +163,7 @@ struct wpa_funcs {
     int (*owe_process_assoc_resp)(const u8 *rsn_ie, size_t rsn_len, const uint8_t *dh_ie, size_t dh_len);
     void (*wpa_sta_clear_curr_pmksa)(void);
     void (*wpa_config_reload)(void);
+    int (*wpa_parse_wpa_ie_scan_only)(const u8 *wpa_ie, size_t wpa_ie_len, wifi_wpa_ie_t *data);
 };
 
 struct wpa2_funcs {
@@ -218,6 +234,26 @@ enum key_flag {
     KEY_FLAG_PAIRWISE               = BIT(5),
     KEY_FLAG_PMK                    = BIT(6),
 };
+
+typedef enum {
+    NAN_KEY_ND_TK = 0,
+    NAN_KEY_ND_GTK,
+    NAN_KEY_NM_TK,
+    NAN_KEY_ND_IGTK,        /* 3 - NAN Integrity Group Temporal Key (BIP-CMAC-128) */
+    NAN_KEY_ND_BIGTK,       /* 4 - NAN Beacon Integrity Group Temporal Key (BIP-CMAC-128) */
+} nan_key_type_t;
+
+typedef struct {
+    uint8_t peer_nik[ESP_WIFI_NAN_NIK_LEN];     /**< Peer's NAN Identity Key (16 bytes) */
+    uint8_t npk[ESP_WIFI_NAN_NPK_LEN];          /**< NAN Pairwise Key / NCS-SK PMK (32 bytes) */
+    uint8_t service_hash[6];                    /**< Service Hash of the corresponding service */
+    bool is_valid;                              /**< True if this credential entry is valid */
+} wifi_nan_peer_creds_t;
+
+typedef struct {
+    uint8_t nan_gsp_in_sda : 1;     /**< Include GSP in SDA for Android peer compatibility */
+    uint8_t reserved       : 7;
+} wifi_nan_compat_params_t;
 
 typedef wifi_scan_channel_bitmap_t channel_bitmap_t;
 
@@ -297,6 +333,7 @@ uint8_t esp_wifi_sta_get_config_sae_pk_internal(void);
 void esp_wifi_sta_disable_sae_pk_internal(void);
 void esp_wifi_sta_disable_wpa2_authmode_internal(void);
 void esp_wifi_sta_disable_owe_trans_internal(void);
+void esp_wifi_sta_notify_dpp_config_set_internal(bool configured);
 uint8_t esp_wifi_ap_get_max_sta_conn(void);
 uint8_t esp_wifi_get_config_sae_pwe_h2e_internal(uint8_t ifx);
 bool esp_wifi_ap_notify_node_sae_auth_done(uint8_t *mac);
@@ -304,6 +341,7 @@ bool esp_wifi_ap_is_sta_sae_reauth_node(uint8_t *mac);
 uint8_t* esp_wifi_sta_get_sae_identifier_internal(void);
 bool esp_wifi_eb_tx_status_success_internal(void *eb);
 uint8_t* esp_wifi_sta_get_ie(u8 *bssid, uint8_t elem_id);
+uint8_t esp_wifi_sta_get_bss_channel_internal(uint8_t *bssid);
 esp_err_t esp_wifi_sta_connect_internal(const uint8_t *bssid);
 void esp_wifi_enable_sae_pk_only_mode_internal(void);
 uint8_t esp_wifi_ap_get_transition_disable_internal(void);
@@ -312,4 +350,16 @@ void esp_wifi_set_sigma_internal(bool flag);
 void esp_wifi_ap_set_group_mgmt_cipher_internal(wifi_cipher_type_t cipher);
 uint8_t esp_wifi_op_class_supported_internal(uint8_t op_class, uint8_t min_chan, uint8_t max_chan, uint8_t inc, uint8_t bw, channel_bitmap_t *non_pref_channels);
 bool esp_wifi_is_wpa3_compatible_mode_enabled(uint8_t if_index);
+uint8_t esp_wifi_ap_get_owe_config_internal(void);
+esp_err_t esp_nan_set_pairing_status(uint8_t svc_id, uint8_t peer_svc_id, uint8_t peer_nmi[6], bool pairing_complete);
+uint8_t *esp_wifi_nan_get_pairing_attrs(uint16_t bootstrap_methods, bool pairing_enabled,
+                                        bool nik_cache_enabled, uint32_t *npba_len,
+                                        uint32_t *dcea_len, uint32_t *total_len);
+esp_err_t esp_wifi_nan_load_saved_creds(uint8_t own_nik[ESP_WIFI_NAN_NIK_LEN], bool *own_nik_valid,
+                                        wifi_nan_peer_creds_t peer_creds[ESP_WIFI_NAN_MAX_PEER_CREDS], uint8_t *num_peer_creds);
+esp_err_t esp_wifi_nan_save_own_nik(const uint8_t own_nik[ESP_WIFI_NAN_NIK_LEN]);
+esp_err_t esp_wifi_nan_save_creds_for_peer(const uint8_t peer_nik[ESP_WIFI_NAN_NIK_LEN],
+                                           const uint8_t npk[ESP_WIFI_NAN_NPK_LEN], const uint8_t service_hash[6]);
+esp_err_t esp_wifi_nan_erase_all_creds(void);
+esp_err_t esp_wifi_nan_set_params_internal(wifi_nan_compat_params_t params);
 #endif /* _ESP_WIFI_DRIVER_H_ */

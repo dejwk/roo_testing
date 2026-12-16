@@ -9,7 +9,7 @@ constexpr bool RooTestingEnvironmentStringEquals(const char* lhs,
   }
   return *lhs == *rhs;
 }
-static_assert(RooTestingEnvironmentStringEquals(IDF_VER, "v6.0.2"));
+static_assert(RooTestingEnvironmentStringEquals(IDF_VER, "v6.1.1"));
 static_assert(RooTestingEnvironmentStringEquals(CONFIG_IDF_TARGET,
                                                 ROO_EXPECTED_SOC));
 static_assert(RooTestingEnvironmentStringEquals(CONFIG_IDF_TARGET_ARCH,

@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2022-2025 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2022-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -53,8 +53,6 @@ static esp_err_t rmt_rx_init_dma_link(rmt_rx_channel_t *rx_channel, const rmt_rx
         .max_data_burst_size = 32,
     };
     ESP_RETURN_ON_ERROR(gdma_config_transfer(rx_channel->base.dma_chan, &transfer_cfg), TAG, "config DMA transfer failed");
-    // get the alignment requirement from DMA
-    gdma_get_alignment_constraints(rx_channel->base.dma_chan, &rx_channel->dma_int_mem_alignment, &rx_channel->dma_ext_mem_alignment);
 
     // register event callbacks
     gdma_rx_event_callbacks_t cbs = {
@@ -63,7 +61,10 @@ static esp_err_t rmt_rx_init_dma_link(rmt_rx_channel_t *rx_channel, const rmt_rx
     // register the DMA callbacks may fail if the interrupt service can not be installed successfully
     ESP_RETURN_ON_ERROR(gdma_register_rx_event_callbacks(rx_channel->base.dma_chan, &cbs, rx_channel), TAG, "register DMA callbacks failed");
 
-    size_t buffer_alignment = MAX(rx_channel->dma_int_mem_alignment, rx_channel->dma_ext_mem_alignment);
+    // get the alignment requirement from DMA
+    gdma_channel_alignment_info_t align_info;
+    gdma_get_channel_alignment_constraints(rx_channel->base.dma_chan, &align_info);
+    size_t buffer_alignment = MAX(align_info.int_mem_alignment, align_info.ext_enc_mem_alignment);
     rx_channel->num_dma_nodes = esp_dma_calculate_node_count(config->mem_block_symbols * sizeof(rmt_symbol_word_t),
                                                              buffer_alignment, DMA_DESCRIPTOR_BUFFER_MAX_SIZE);
     rx_channel->num_dma_nodes = MAX(2, rx_channel->num_dma_nodes); // at least 2 DMA nodes for ping-pong
@@ -242,15 +243,17 @@ esp_err_t rmt_new_rx_channel(const rmt_rx_channel_config_t *config, rmt_channel_
         // RMT interrupt is mandatory if the channel doesn't use DMA
         // --- install interrupt service
         // interrupt is mandatory to run basic RMT transactions, so it's not lazy installed in `rmt_tx_register_event_callbacks()`
-        // 1-- Set user specified priority to `group->intr_priority`
-        bool priority_conflict = rmt_set_intr_priority_to_group(group, config->intr_priority);
-        ESP_GOTO_ON_FALSE(!priority_conflict, ESP_ERR_INVALID_ARG, err, TAG, "intr_priority conflict");
-        // 2-- Get interrupt allocation flag
-        int isr_flags = rmt_isr_priority_to_flags(group) | RMT_RX_INTR_ALLOC_FLAG;
-        // 3-- Allocate interrupt using isr_flag
-        ret = esp_intr_alloc_intrstatus(soc_rmt_signals[group_id].irq, isr_flags,
-                                        (uint32_t)rmt_ll_get_interrupt_status_reg(hal->regs),
-                                        RMT_LL_EVENT_RX_MASK(channel_id), rmt_rx_default_isr, rx_channel, &rx_channel->base.intr);
+        int isr_flags = (config->intr_priority ? (1 << config->intr_priority) : RMT_ALLOW_INTR_PRIORITY_MASK) | RMT_RX_INTR_ALLOC_FLAG;
+        esp_intr_alloc_info_t intr_info = {
+            .source = soc_rmt_signals[group_id].irq,
+            .flags = isr_flags,
+            .intrstatusreg = (uint32_t)rmt_ll_get_interrupt_status_reg(hal->regs),
+            .intrstatusmask = RMT_LL_EVENT_RX_MASK(channel_id),
+            .handler = rmt_rx_default_isr,
+            .arg = rx_channel,
+            .bind_by.name = soc_rmt_signals[group_id].module_name,
+        };
+        ret = esp_intr_alloc_info(&intr_info, &rx_channel->base.intr);
         ESP_GOTO_ON_ERROR(ret, err, TAG, "install rx interrupt failed");
     }
 
@@ -356,14 +359,10 @@ esp_err_t rmt_receive(rmt_channel_handle_t channel, void *buffer, size_t buffer_
     size_t mem_alignment = sizeof(rmt_symbol_word_t);
 
 #if SOC_RMT_SUPPORT_DMA
-    uint32_t int_mem_cache_line_size = cache_hal_get_cache_line_size(CACHE_LL_LEVEL_INT_MEM, CACHE_TYPE_DATA);
-    uint32_t ext_mem_cache_line_size = cache_hal_get_cache_line_size(CACHE_LL_LEVEL_EXT_MEM, CACHE_TYPE_DATA);
     if (channel->dma_chan) {
-        if (esp_ptr_external_ram(buffer)) {
-            mem_alignment = MAX(MAX(mem_alignment, rx_chan->dma_ext_mem_alignment), ext_mem_cache_line_size);
-        } else {
-            mem_alignment = MAX(MAX(mem_alignment, rx_chan->dma_int_mem_alignment), int_mem_cache_line_size);
-        }
+        size_t dma_alignment = gdma_get_buffer_alignment_constraint(channel->dma_chan, buffer);
+        size_t cache_line_size = esp_cache_get_line_size_by_addr(buffer);
+        mem_alignment = MAX(MAX(mem_alignment, dma_alignment), cache_line_size);
     }
 #endif // SOC_RMT_SUPPORT_DMA
 

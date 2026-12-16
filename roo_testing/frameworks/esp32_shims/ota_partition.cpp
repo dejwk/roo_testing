@@ -179,7 +179,7 @@ esp_err_t esp_partition_erase_range(const esp_partition_t* partition,
 }
 
 esp_err_t esp_partition_mmap(const esp_partition_t* partition, size_t offset,
-                             size_t size, esp_partition_mmap_memory_t,
+                             size_t size, esp_partition_mmap_flag_t,
                              const void** out_ptr,
                              esp_partition_mmap_handle_t* out_handle) {
   const esp_err_t valid = ValidateRange(partition, offset, size);

@@ -12,7 +12,7 @@
     _instruction_reserved_start = ABSOLUTE(.);
     _text_start = ABSOLUTE(.);
 
-    SECTION_MAPPINGS(flash_text)
+    SECTION_MAPPINGS_WITH_PADDING(flash_text)
 
     *(.stub)
     *(.gnu.linkonce.t.*)
@@ -96,7 +96,7 @@
   {
     _flash_rodata_start = ABSOLUTE(.);
 
-    SECTION_MAPPINGS(flash_rodata)
+    SECTION_MAPPINGS_WITH_PADDING(flash_rodata)
 
 #if CONFIG_LIBC_PICOLIBC
     *(.got .got.plt) /* TODO: GCC-439 */
@@ -135,9 +135,9 @@
     soc_reserved_memory_region_end = ABSOLUTE(.);
 
     /* System init functions registered via ESP_SYSTEM_INIT_FN */
-    ALIGNED_SYMBOL(4, _esp_system_init_fn_array_start)
-    KEEP (*(SORT_BY_INIT_PRIORITY(.esp_system_init_fn.*)))
-    _esp_system_init_fn_array_end = ABSOLUTE(.);
+    ALIGNED_SYMBOL(4, _esp_sys_init_fn_start)
+    KEEP (*(SORT_BY_INIT_PRIORITY(.esp_sys_init_fn.*)))
+    _esp_sys_init_fn_end = ABSOLUTE(.);
 
     _rodata_end = ABSOLUTE(.);
     . = ALIGN(ALIGNOF(SECTION_AFTER_FLASH_RODATA));
@@ -148,6 +148,7 @@
   .eh_frame_hdr :
   {
     ALIGNED_SYMBOL(4, __eh_frame_hdr)
+    ALIGNED_SYMBOL(4, __eh_frame_hdr_start)
 
     KEEP (*(.eh_frame_hdr))
 
@@ -160,6 +161,7 @@
   .eh_frame :
   {
     ALIGNED_SYMBOL(4, __eh_frame)
+    ALIGNED_SYMBOL(4, __eh_frame_start)
 
     KEEP (*(.eh_frame))
 

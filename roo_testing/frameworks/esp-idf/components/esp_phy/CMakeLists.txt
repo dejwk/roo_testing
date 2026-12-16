@@ -14,7 +14,7 @@ set(embed_files)
 
 if(CONFIG_ESP_PHY_ENABLED)
 
-    set(srcs "src/phy_override.c" "src/lib_printf.c" "src/phy_common.c")
+    set(srcs "src/phy_override.c" "src/lib_printf.c" "src/phy_common.c" "src/phy_debug.c")
 
     if(CONFIG_APP_NO_BLOBS)
         set(link_binary_libs 0)
@@ -22,10 +22,16 @@ if(CONFIG_ESP_PHY_ENABLED)
     else()
         set(link_binary_libs 1)
         set(ldfragments "linker.lf")
+        if(CONFIG_ESP_PHY_INIT_IRAM)
+            list(APPEND ldfragments "linker_esp32hxx.lf")
+        endif()
     endif()
 
     if(CONFIG_SOC_IEEE802154_BLE_ONLY)
         list(APPEND srcs "src/phy_init_esp32hxx.c")
+        if(CONFIG_SOC_PM_SUPPORT_REGDMA_TRIGGERED_PHY)
+            list(APPEND srcs "${idf_target}/phy_init_data.c")
+        endif()
     else()
         list(APPEND srcs "src/phy_init.c")
         list(APPEND srcs "${idf_target}/phy_init_data.c")
@@ -89,7 +95,6 @@ if(CONFIG_ESP_PHY_ENABLED)
         # Decide which libraries to link based on the configuration and the target
         set(has_libbttestmode 0)
         set(has_librftest 0)
-        set(has_librfate 0)
         set(has_libphy 0)
         set(has_libbtbb 0)
         set(has_librtc 0)
@@ -100,11 +105,9 @@ if(CONFIG_ESP_PHY_ENABLED)
                 set(has_librftest 1)
             elseif(CONFIG_IDF_TARGET_ESP32S2)
                 set(has_librftest 1)
-                set(has_librfate 1)
             else()
                 set(has_libbttestmode 1)
                 set(has_librftest 1)
-                set(has_librfate 1)
             endif()
         endif()
 
@@ -131,12 +134,6 @@ if(CONFIG_ESP_PHY_ENABLED)
             list(APPEND libs_to_link esp_phy_librftest)
         endif()
 
-        if(has_librfate)
-            add_prebuilt_library(esp_phy_librfate "${lib_dir}/librfate.a"
-                                REQUIRES ${COMPONENT_NAME})
-            list(APPEND libs_to_link esp_phy_librfate)
-        endif()
-
         if(has_libbtbb)
             add_prebuilt_library(esp_phy_libbtbb "${lib_dir}/libbtbb.a"
                                  REQUIRES ${COMPONENT_NAME})
@@ -155,8 +152,9 @@ if(CONFIG_ESP_PHY_ENABLED)
             list(APPEND libs_to_link esp_phy_libphy)
         endif()
 
-        # Finally, link the libraries to the component
-        target_link_libraries(${COMPONENT_LIB} INTERFACE ${libs_to_link})
+        # Finally, link the libraries to the component.
+        # PUBLIC is required for linker.lf fragment mappings (e.g. IRAM placement) to work.
+        target_link_libraries(${COMPONENT_LIB} PUBLIC ${libs_to_link})
     endif()
 
    if(CONFIG_ESP_PHY_INIT_DATA_IN_PARTITION)

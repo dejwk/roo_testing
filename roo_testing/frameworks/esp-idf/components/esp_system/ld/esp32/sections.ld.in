@@ -224,7 +224,7 @@ SECTIONS
     /* Code marked as running out of IRAM */
     _iram_text_start = ABSOLUTE(.);
 
-    SECTION_MAPPINGS(iram0_text)
+    SECTION_MAPPINGS_WITH_PADDING(iram0_text)
   } > iram0_0_seg
 
   .dram0.data :
@@ -238,7 +238,7 @@ SECTIONS
     *(.gnu.linkonce.s2.*)
     *(.jcr)
 
-    SECTION_MAPPINGS(dram0_data)
+    SECTION_MAPPINGS_WITH_PADDING(dram0_data)
 
     _data_end = ABSOLUTE(.);
   } > dram0_0_seg
@@ -324,7 +324,7 @@ SECTIONS
   {
     _flash_rodata_start = ABSOLUTE(.);
 
-    SECTION_MAPPINGS(flash_rodata)
+    SECTION_MAPPINGS_WITH_PADDING(flash_rodata)
 
     *(.irom1.text) /* catch stray ICACHE_RODATA_ATTR */
     *(.gnu.linkonce.r.*)
@@ -368,9 +368,9 @@ SECTIONS
     soc_reserved_memory_region_end = ABSOLUTE(.);
 
     /* System init functions registered via ESP_SYSTEM_INIT_FN */
-    ALIGNED_SYMBOL(4, _esp_system_init_fn_array_start)
-    KEEP (*(SORT_BY_INIT_PRIORITY(.esp_system_init_fn.*)))
-    _esp_system_init_fn_array_end = ABSOLUTE(.);
+    ALIGNED_SYMBOL(4, _esp_sys_init_fn_start)
+    KEEP (*(SORT_BY_INIT_PRIORITY(.esp_sys_init_fn.*)))
+    _esp_sys_init_fn_end = ABSOLUTE(.);
 
     _rodata_end = ABSOLUTE(.);
 
@@ -461,7 +461,7 @@ SECTIONS
     _instruction_reserved_start = ABSOLUTE(.);
     _text_start = ABSOLUTE(.);
 
-    SECTION_MAPPINGS(flash_text)
+    SECTION_MAPPINGS_WITH_PADDING(flash_text)
 
     *(.stub)
     *(.gnu.warning)

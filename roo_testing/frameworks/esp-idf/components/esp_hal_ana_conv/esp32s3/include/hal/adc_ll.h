@@ -45,6 +45,8 @@ extern "C" {
 /*---------------------------------------------------------------
                     Oneshot
 ---------------------------------------------------------------*/
+#define ADC_LL_RTC_MIN_BITWIDTH                        (12)
+#define ADC_LL_RTC_MAX_BITWIDTH                        (12)
 #define ADC_LL_DATA_INVERT_DEFAULT(PERIPH_NUM)         (0)
 #define ADC_LL_SAR_CLK_DIV_DEFAULT(PERIPH_NUM)         (1)
 #define ADC_LL_DELAY_CYCLE_AFTER_DONE_SIGNAL           (0)
@@ -69,6 +71,12 @@ extern "C" {
                     PWDET (Power Detect)
 ---------------------------------------------------------------*/
 #define ADC_LL_PWDET_CCT_DEFAULT                       (4)
+
+/*---------------------------------------------------------------
+                    I2C SAR ADC REG PD workaround
+---------------------------------------------------------------*/
+#define ADC_LL_ANA_CALI_REG_PD_WORKAROUND    1
+#define ADC_LL_ANA_CALI_REG_BYTE_NUM         8
 
 typedef enum {
     ADC_LL_POWER_BY_FSM,   /*!< ADC XPD controlled by FSM. Used for polling mode */
@@ -490,11 +498,11 @@ static inline void adc_ll_digi_filter_enable(adc_digi_iir_filter_t idx, adc_unit
 static inline void adc_ll_digi_monitor_set_thres(adc_monitor_id_t monitor_id, adc_unit_t adc_n, uint8_t channel, int32_t h_thresh, int32_t l_thresh)
 {
     if (monitor_id == ADC_MONITOR_0) {
-        APB_SARADC.thres0_ctrl.thres0_channel = (adc_n << 3) | (channel & 0x7);
+        APB_SARADC.thres0_ctrl.thres0_channel = (adc_n << 4) | (channel & 0xF);
         APB_SARADC.thres0_ctrl.thres0_high = h_thresh;
         APB_SARADC.thres0_ctrl.thres0_low = l_thresh;
     } else { // ADC_MONITOR_1
-        APB_SARADC.thres1_ctrl.thres1_channel = (adc_n << 3) | (channel & 0x7);
+        APB_SARADC.thres1_ctrl.thres1_channel = (adc_n << 4) | (channel & 0xF);
         APB_SARADC.thres1_ctrl.thres1_high = h_thresh;
         APB_SARADC.thres1_ctrl.thres1_low = l_thresh;
     }
@@ -1046,9 +1054,13 @@ static inline void adc_oneshot_ll_disable_channel(adc_unit_t adc_n)
  * @note It may be block to wait conversion idle for ADC1.
  *
  * @param adc_n ADC unit.
+ * @param en    Set true to trigger one conversion.
  */
-static inline void adc_oneshot_ll_start(adc_unit_t adc_n)
+static inline void adc_oneshot_ll_start(adc_unit_t adc_n, bool en)
 {
+    if (!en) {
+        return;
+    }
     if (adc_n == ADC_UNIT_1) {
         while (HAL_FORCE_READ_U32_REG_FIELD(SENS.sar_slave_addr1, meas_status) != 0) {}
         SENS.sar_meas1_ctrl2.meas1_start_sar = 0;

@@ -290,6 +290,15 @@ static const esp_err_msg_t esp_err_msg_table[] = {
                                                                                 post upgrade and hence firmware upgrade
                                                                                 is not possible */
 #   endif
+#   ifdef      ESP_ERR_OTA_ALREADY_IN_PROGRESS
+    ERR_TBL_IT(ESP_ERR_OTA_ALREADY_IN_PROGRESS),                /*  5383 0x1507 Error if another OTA operation is
+                                                                                already in progress on the same
+                                                                                partition */
+#   endif
+#   ifdef      ESP_ERR_OTA_SPI_MODE_MISMATCH
+    ERR_TBL_IT(ESP_ERR_OTA_SPI_MODE_MISMATCH),                  /*  5384 0x1508 Error if the firmware's SPI flash mode
+                                                                                doesn't match the running firmware */
+#   endif
     // components/efuse/include/esp_efuse.h
 #   ifdef      ESP_ERR_EFUSE
     ERR_TBL_IT(ESP_ERR_EFUSE),                                  /*  5632 0x1600 Base error code for efuse api. */
@@ -316,6 +325,9 @@ static const esp_err_msg_t esp_err_msg_table[] = {
                                                                                 data. This error is internal to the
                                                                                 efuse component and not returned by any
                                                                                 public API. */
+#   endif
+#   ifdef      ESP_ERR_BURN_WR_DIS
+    ERR_TBL_IT(ESP_ERR_BURN_WR_DIS),                            /*  5639 0x1607 Error to burn WR_DIS field. */
 #   endif
     // components/bootloader_support/include/esp_image_format.h
 #   ifdef      ESP_ERR_IMAGE_BASE
@@ -670,6 +682,16 @@ static const esp_err_msg_t esp_err_msg_table[] = {
 #   ifdef      ESP_ERR_HTTP_INCOMPLETE_DATA
     ERR_TBL_IT(ESP_ERR_HTTP_INCOMPLETE_DATA),                   /* 28684 0x700c Incomplete data received, less than
                                                                                 Content-Length or last chunk */
+#   endif
+#   ifdef      ESP_ERR_HTTP_REDIRECT_DOWNGRADE
+    ERR_TBL_IT(ESP_ERR_HTTP_REDIRECT_DOWNGRADE),                /* 28685 0x700d HTTPS origin redirected to a non-HTTPS
+                                                                                scheme (downgrade blocked) */
+#   endif
+#   ifdef      ESP_ERR_HTTP_HEADER_TOO_LONG
+    ERR_TBL_IT(ESP_ERR_HTTP_HEADER_TOO_LONG),                   /* 28686 0x700e A single request header is larger than
+                                                                                buffer_size_tx and cannot be sent (only
+                                                                                when CONFIG_ESP_HTTP_CLIENT_STRICT_HEADE
+                                                                                R_BUFFER is enabled) */
 #   endif
     // components/esp-tls/esp_tls_errors.h
 #   ifdef      ESP_ERR_ESP_TLS_BASE

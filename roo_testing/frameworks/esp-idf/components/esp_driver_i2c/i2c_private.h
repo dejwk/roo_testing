@@ -25,23 +25,6 @@
 extern "C" {
 #endif
 
-#if SOC_PERIPH_CLK_CTRL_SHARED
-#define I2C_CLOCK_SRC_ATOMIC() PERIPH_RCC_ATOMIC()
-#else
-#define I2C_CLOCK_SRC_ATOMIC()
-#endif
-
-#if !SOC_RCC_IS_INDEPENDENT
-#define I2C_RCC_ATOMIC() PERIPH_RCC_ATOMIC()
-#else
-#define I2C_RCC_ATOMIC()
-#endif
-
-#if SOC_LP_I2C_SUPPORTED
-#define LP_I2C_SRC_CLK_ATOMIC()    PERIPH_RCC_ATOMIC()
-#define LP_I2C_BUS_CLK_ATOMIC()    PERIPH_RCC_ATOMIC()
-#endif
-
 #ifdef CONFIG_I2C_MASTER_ISR_HANDLER_IN_IRAM
 #define I2C_MASTER_ISR_ATTR IRAM_ATTR
 #else
@@ -157,7 +140,6 @@ struct i2c_master_bus_t {
     size_t queue_size;                                               // I2C transaction queue size.
     size_t num_trans_inflight;                                       // Indicates the number of transactions that are undergoing but not recycled to ready_queue
     size_t num_trans_inqueue;                                        // Indicates the number of transaction in queue transaction.
-    void* queues_storage;                                            // storage of transaction queues
     bool sent_all;                                                   // true if the queue transaction is sent
     bool in_progress;                                                // true if current transaction is in progress
     bool trans_finish;                                               // true if current command has been sent out.

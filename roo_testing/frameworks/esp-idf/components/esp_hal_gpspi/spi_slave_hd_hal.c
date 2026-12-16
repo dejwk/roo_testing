@@ -12,13 +12,14 @@
 #include "esp_err.h"
 #include "soc/lldesc.h"
 #include "soc/soc_caps.h"
-#include "soc/ext_mem_defs.h"   //for SOC_NON_CACHEABLE_OFFSET
+#include "soc/soc.h"   //for SOC_NON_CACHEABLE_OFFSET_SRAM
+#include "soc/spi_periph.h"
 #include "hal/spi_slave_hd_hal.h"
 #include "hal/assert.h"
 
 void spi_slave_hd_hal_init(spi_slave_hd_hal_context_t *hal, const spi_slave_hd_hal_config_t *hal_config)
 {
-    spi_dev_t *hw = SPI_LL_GET_HW(hal_config->host_id);
+    spi_dev_t *hw = spi_periph_signal[hal_config->host_id].hw;
     hal->dev = hw;
     hal->dma_enabled = hal_config->dma_enabled;
     hal->append_mode = hal_config->append_mode;
@@ -33,6 +34,7 @@ void spi_slave_hd_hal_init(spi_slave_hd_hal_context_t *hal, const spi_slave_hd_h
     spi_ll_set_dummy(hw, hal_config->dummy_bits);
     spi_ll_set_rx_lsbfirst(hw, hal_config->rx_lsbfirst);
     spi_ll_set_tx_lsbfirst(hw, hal_config->tx_lsbfirst);
+    spi_ll_set_sio_mode(hw, hal_config->three_wire_mode);
     spi_ll_slave_set_mode(hw, hal_config->mode, (hal_config->dma_enabled));
 
     spi_ll_disable_intr(hw, UINT32_MAX);
@@ -68,7 +70,7 @@ void spi_slave_hd_hal_init(spi_slave_hd_hal_context_t *hal, const spi_slave_hd_h
     spi_ll_slave_set_seg_mode(hal->dev, true);
 }
 
-#if SOC_NON_CACHEABLE_OFFSET
+#if SOC_NON_CACHEABLE_OFFSET_SRAM
 #include "hal/cache_ll.h"
 #define ADDR_DMA_2_CPU(addr)   ((typeof(addr))CACHE_LL_L2MEM_NON_CACHE_ADDR(addr))
 #define ADDR_CPU_2_DMA(addr)   ((typeof(addr))CACHE_LL_L2MEM_CACHE_ADDR(addr))

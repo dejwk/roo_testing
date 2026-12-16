@@ -173,7 +173,14 @@ typedef void (tBTM_VSC_CMPL_CB) (tBTM_VSC_CMPL *p1);
 */
 // typedef UINT8 (tBTM_FILTER_CB) (BD_ADDR bd_addr, DEV_CLASS dc);
 
-typedef void (tBTM_DTM_CMD_CMPL_CBACK) (void *p1);
+/*
+ * DTM (Direct Test Mode) command complete callback.
+ *
+ * The controller returns a variable-length parameter block depending on the
+ * specific LE test command. Propagate the parameter length so upper layers can
+ * validate before parsing and avoid OOB reads on malformed/truncated responses.
+ */
+typedef void (tBTM_DTM_CMD_CMPL_CBACK) (UINT8 *p, UINT16 len);
 
 typedef void (tBTM_SET_RAND_ADDR_CBACK) (UINT8 status);
 
@@ -899,14 +906,12 @@ typedef struct {
     UINT16      pkt_types;
 } tBTM_SET_ACL_PKT_TYPES_RESULTS;
 
-#if (ENC_KEY_SIZE_CTRL_MODE != ENC_KEY_SIZE_CTRL_MODE_NONE)
 /* Structure returned with set minimal encryption key size event (in tBTM_CMPL_CB callback function)
 ** in response to BTM_SetMinEncKeySize call.
 */
 typedef struct {
     UINT8 hci_status;
 } tBTM_SET_MIN_ENC_KEY_SIZE_RESULTS;
-#endif
 
 /* Structure returned with set BLE channels event (in tBTM_CMPL_CB callback function)
 ** in response to BTM_BleSetChannels call.
@@ -1810,6 +1815,9 @@ typedef struct {
     BOOLEAN is_pair_cancel;
     BOOLEAN smp_over_br;
     tSMP_AUTH_REQ auth_mode;
+    /* Mirrors tSMP_CMPL.keep_bond; layouts must stay identical because
+       btm_proc_smp_cback casts tSMP_EVT_DATA to tBTM_LE_EVT_DATA. */
+    BOOLEAN keep_bond;
 } tBTM_LE_COMPLT;
 #endif
 
@@ -2352,14 +2360,14 @@ tBTM_STATUS BTM_SetAclPktTypes(BD_ADDR remote_bda, UINT16 pkt_types, tBTM_CMPL_C
 ** Description      Send HCI Set Minimum Encryption Key Size
 **
 ** Returns
-**      BTM_SUCCESS         Command sent.
-**      BTM_NO_RESOURCES    If out of resources to send the command.
+**      BTM_SUCCESS             Command sent.
+**      BTM_NO_RESOURCES        If out of resources to send the command.
+**      BTM_WRONG_MODE          If the controller is not ready.
+**      BTM_MODE_UNSUPPORTED    If neither standard HCI nor VSC is available.
 **
 *******************************************************************************/
 //extern
-#if (ENC_KEY_SIZE_CTRL_MODE != ENC_KEY_SIZE_CTRL_MODE_NONE)
 tBTM_STATUS BTM_SetMinEncKeySize(UINT8 key_size, tBTM_CMPL_CB *p_cb);
-#endif
 
 /*******************************************************************************
 **

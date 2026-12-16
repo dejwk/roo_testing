@@ -22,12 +22,12 @@ bool Is(const char* actual, const char* expected) {
 
 int main() {
   const bool c_environment_is_exact =
-      Is(roo_testing_idf_unrelated_c_version(), "v6.0.2") &&
+      Is(roo_testing_idf_unrelated_c_version(), "v6.1.1") &&
       Is(roo_testing_idf_unrelated_c_target(), ROO_EXPECTED_SOC) &&
       Is(roo_testing_idf_unrelated_c_arch(), ROO_EXPECTED_ARCH) &&
       Is(roo_testing_idf_unrelated_c_soc(), ROO_EXPECTED_SOC);
   const bool cpp_environment_is_exact =
-      Is(roo_testing_idf_unrelated_cpp_version(), "v6.0.2") &&
+      Is(roo_testing_idf_unrelated_cpp_version(), "v6.1.1") &&
       Is(roo_testing_idf_unrelated_cpp_target(), ROO_EXPECTED_SOC) &&
       Is(roo_testing_idf_unrelated_cpp_arch(), ROO_EXPECTED_ARCH) &&
       Is(roo_testing_idf_unrelated_cpp_soc(), ROO_EXPECTED_SOC);

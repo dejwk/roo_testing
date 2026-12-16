@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2015-2025 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2015-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -63,6 +63,18 @@ const static char *TAG = "esp_ota_ops";
 
 static ota_ops_entry_t *get_ota_ops_entry(esp_ota_handle_t handle);
 
+/* Check if there's already an ongoing OTA operation on the same staging or final partition */
+static bool esp_ota_check_partition_conflict(const esp_partition_t *partition)
+{
+    ota_ops_entry_t *it;
+    for (it = LIST_FIRST(&s_ota_ops_entries_head); it != NULL; it = LIST_NEXT(it, entries)) {
+        if (it->partition.staging == partition || it->partition.final == partition) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* Return true if this is an OTA app partition */
 static bool is_ota_partition(const esp_partition_t *p)
 {
@@ -85,7 +97,7 @@ static const esp_partition_t *read_otadata(esp_ota_select_entry_t *two_otadata)
 
     esp_partition_mmap_handle_t ota_data_map;
     const void *result = NULL;
-    esp_err_t err = esp_partition_mmap(otadata_partition, 0, otadata_partition->size, ESP_PARTITION_MMAP_DATA, &result, &ota_data_map);
+    esp_err_t err = esp_partition_mmap(otadata_partition, 0, otadata_partition->size, ESP_PARTITION_MMAP_DATA | ESP_PARTITION_MMAP_BLOCKS_WRITE, &result, &ota_data_map);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "mmap otadata filed. Err=0x%8x", err);
         return NULL;
@@ -174,6 +186,12 @@ esp_err_t esp_ota_begin(const esp_partition_t *partition, size_t image_size, esp
 #endif
     }
 
+    // Check if there's already an ongoing OTA operation on this partition
+    if (esp_ota_check_partition_conflict(partition)) {
+        ESP_LOGE(TAG, "OTA operation already in progress on partition %s", partition->label);
+        return ESP_ERR_OTA_ALREADY_IN_PROGRESS;
+    }
+
     new_entry = esp_ota_init_entry(partition);
     if (new_entry == NULL) {
         return ESP_ERR_NO_MEM;
@@ -238,6 +256,27 @@ esp_err_t esp_ota_resume(const esp_partition_t *partition, const size_t erase_si
     const esp_partition_t* running_partition = esp_ota_get_running_partition();
     if (partition == running_partition) {
         return ESP_ERR_OTA_PARTITION_CONFLICT;
+    }
+
+#ifdef CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE
+    // Mirror esp_ota_begin(): refuse to resume an OTA into an app slot while the running
+    // app is still pending verification, otherwise the rollback target could be
+    // overwritten during the unconfirmed window.
+    if (partition->type == ESP_PARTITION_TYPE_APP) {
+        esp_ota_img_states_t ota_state_running_part;
+        if (esp_ota_get_state_partition(running_partition, &ota_state_running_part) == ESP_OK) {
+            if (ota_state_running_part == ESP_OTA_IMG_PENDING_VERIFY) {
+                ESP_LOGE(TAG, "Running app has not confirmed state (ESP_OTA_IMG_PENDING_VERIFY)");
+                return ESP_ERR_OTA_ROLLBACK_INVALID_STATE;
+            }
+        }
+    }
+#endif
+
+    // Check if there's already an ongoing OTA operation on this partition
+    if (esp_ota_check_partition_conflict(partition)) {
+        ESP_LOGE(TAG, "OTA operation already in progress on partition %s", partition->label);
+        return ESP_ERR_OTA_ALREADY_IN_PROGRESS;
     }
 
     new_entry = esp_ota_init_entry(partition);
@@ -337,7 +376,10 @@ esp_err_t esp_ota_write(esp_ota_handle_t handle, const void *data, size_t size)
                     }
 
                 } else if (it->partition.final->type == ESP_PARTITION_TYPE_PARTITION_TABLE) {
-                    if (*(uint16_t*)data_bytes != (uint16_t)ESP_PARTITION_MAGIC) {
+                    /* Read the 2-byte magic word only if the caller-supplied buffer is large
+                     * enough; otherwise this would read past a short (e.g. 1-byte) first chunk.
+                     * A too-short chunk is still fully validated later by esp_partition_table_verify(). */
+                    if (size >= sizeof(uint16_t) && *(uint16_t*)data_bytes != (uint16_t)ESP_PARTITION_MAGIC) {
                         ESP_LOGE(TAG, "Partition table image has invalid magic word (expected 0x50AA, saw 0x%04x)", *(uint16_t*)data_bytes);
                         return ESP_ERR_OTA_VALIDATE_FAILED;
                     }
@@ -494,6 +536,15 @@ static esp_err_t ota_verify_data_partition_signature(const esp_partition_t *part
     esp_err_t err = ESP_FAIL;
     uint8_t digest[ESP_SECURE_BOOT_DIGEST_LEN] = {0};
 
+    /* The written image must hold at least one sector of data plus the trailing
+     * signature sector. Without this check, a total_written_size below one sector makes
+     * the subtraction below underflow uint32_t (CWE-191), driving the hash/read with a
+     * wild length and offset. Reject undersized (caller-controlled) input up front. */
+    if (total_written_size < (2 * SPI_FLASH_SEC_SIZE)) {
+        ESP_LOGE(TAG, "Written size %lu too small for a signed data partition", (unsigned long)total_written_size);
+        return ESP_ERR_INVALID_SIZE;
+    }
+
     /* Calculate data length by excluding the signature sector from total written size */
     uint32_t data_length = ((total_written_size) & ~((SPI_FLASH_SEC_SIZE) - 1)) - SPI_FLASH_SEC_SIZE;
 
@@ -539,7 +590,7 @@ static esp_err_t ota_verify_partition(ota_ops_entry_t *ota_ops)
     } else if (ota_ops->partition.final->type == ESP_PARTITION_TYPE_PARTITION_TABLE) {
         const esp_partition_info_t *partition_table = NULL;
         esp_partition_mmap_handle_t partition_table_map;
-        ret = esp_partition_mmap(ota_ops->partition.staging, 0, ESP_PARTITION_TABLE_MAX_LEN, ESP_PARTITION_MMAP_DATA, (const void**)&partition_table, &partition_table_map);
+        ret = esp_partition_mmap(ota_ops->partition.staging, 0, ESP_PARTITION_TABLE_MAX_LEN, ESP_PARTITION_MMAP_DATA | ESP_PARTITION_MMAP_BLOCKS_WRITE, (const void**)&partition_table, &partition_table_map);
         if (ret == ESP_OK) {
             int num_partitions;
             if (esp_partition_table_verify(partition_table, true, &num_partitions) != ESP_OK) {
@@ -760,16 +811,8 @@ static esp_err_t esp_rewrite_ota_data(esp_partition_subtype_t subtype)
     return rewrite_ota_seq(otadata, new_seq, next_otadata, otadata_partition);
 }
 
-esp_err_t esp_ota_set_boot_partition(const esp_partition_t *partition)
+static esp_err_t esp_ota_set_boot_partition_internal(const esp_partition_t* partition)
 {
-    if (partition == NULL) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    if (image_validate(partition, ESP_IMAGE_VERIFY) != ESP_OK) {
-        return ESP_ERR_OTA_VALIDATE_FAILED;
-    }
-
     // if set boot partition to factory bin ,just format ota info partition
     if (partition->type == ESP_PARTITION_TYPE_APP) {
         if (partition->subtype == ESP_PARTITION_SUBTYPE_APP_FACTORY) {
@@ -801,6 +844,28 @@ esp_err_t esp_ota_set_boot_partition(const esp_partition_t *partition)
     } else {
         return ESP_ERR_INVALID_ARG;
     }
+}
+
+esp_err_t esp_ota_set_boot_partition(const esp_partition_t *partition)
+{
+    if (partition == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    if (image_validate(partition, ESP_IMAGE_VERIFY) != ESP_OK) {
+        return ESP_ERR_OTA_VALIDATE_FAILED;
+    }
+
+    return esp_ota_set_boot_partition_internal(partition);
+}
+
+esp_err_t esp_ota_set_boot_partition_skip_validate(const esp_partition_t *partition)
+{
+    if (partition == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    return esp_ota_set_boot_partition_internal(partition);
 }
 
 static const esp_partition_t *find_default_boot_partition(void)
@@ -1061,6 +1126,52 @@ bool esp_ota_check_rollback_is_possible(void)
         }
     }
     return false;
+}
+
+esp_err_t esp_ota_check_image_validity(esp_partition_type_t part_type,
+                                       const esp_image_header_t *img_hdr,
+                                       const esp_app_desc_t *app_desc)
+{
+    if (img_hdr == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    // Map partition type to image type for bootloader_common API
+    esp_image_type img_type;
+    if (part_type == ESP_PARTITION_TYPE_APP) {
+        img_type = ESP_IMAGE_APPLICATION;
+    } else if (part_type == ESP_PARTITION_TYPE_BOOTLOADER) {
+        img_type = ESP_IMAGE_BOOTLOADER;
+    } else {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    // Check chip ID and chip revision validity
+    esp_err_t err = bootloader_common_check_chip_validity(img_hdr, img_type);
+    if (err != ESP_OK) {
+        return ESP_ERR_INVALID_VERSION;
+    }
+
+    // Check SPI flash mode if app descriptor is provided
+    if (part_type == ESP_PARTITION_TYPE_APP && app_desc != NULL) {
+        // Get the running app's descriptor
+        const esp_app_desc_t *running_app_desc = esp_app_get_description();
+
+        if (running_app_desc->spi_flash_mode == 0 || app_desc->spi_flash_mode == 0) {
+            // Older image format, CONFIG_ESPTOOLPY_FLASHMODE_VAL not stored in the app descriptor
+            ESP_LOGD(TAG, "Older image format and hence no SPI flash mode info is available");
+            return ESP_OK;
+        }
+
+        // Compare SPI flash modes as stored in app descriptor (CONFIG_ESPTOOLPY_FLASHMODE_VAL)
+        if (app_desc->spi_flash_mode != running_app_desc->spi_flash_mode) {
+            ESP_LOGE(TAG, "SPI flash mode mismatch: running app has mode %d, new app has mode %d",
+                    running_app_desc->spi_flash_mode, app_desc->spi_flash_mode);
+            return ESP_ERR_OTA_SPI_MODE_MISMATCH;
+        }
+    }
+
+    return ESP_OK;
 }
 
 // if valid == false - will done rollback with reboot. After reboot will boot previous OTA[x] or Factory partition.

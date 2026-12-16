@@ -109,6 +109,27 @@ menu "Bluetooth"
             This option is to configure the buffer size of the hci adv report cache in hci debug mode.
             This is a ring buffer, the new data will overwrite the oldest data if the buffer is full.
 
+    menu "BLE ISO Options"
+        depends on BT_ENABLED && SOC_BLE_ISO_SUPPORTED
+        source "$IDF_PATH/components/bt/esp_ble_iso/Kconfig.in"
+    endmenu
+
+    menu "BLE Audio Options"
+        depends on BT_ENABLED && SOC_BLE_AUDIO_SUPPORTED
+        source "$IDF_PATH/components/bt/esp_ble_audio/Kconfig.in"
+    endmenu
+
+    menu "BLE Profiles"
+        depends on BT_ENABLED
+        source "$IDF_PATH/components/bt/ble_profiles/Kconfig.in"
+    endmenu
+
+    config BT_HCI_LOG_INSIGHTS_ENABLE
+        depends on BT_HCI_LOG_DEBUG_EN
+        bool "Enable Insights for HCI LOGS BT Stack"
+        help
+            Enable this to allow the BT stack to send diagnostic events.
+
 endmenu
 
 menuconfig BLE_MESH

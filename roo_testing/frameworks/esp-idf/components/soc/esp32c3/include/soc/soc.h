@@ -1,7 +1,7 @@
 /*
  * SPDX-FileCopyrightText: 2020-2025 Espressif Systems (Shanghai) CO LTD
  *
- * SPDX-License-Identifier: Apache-2.0
+ * SPDX-License-Identifier: Apache-2.0 OR MIT
  */
 
 #pragma once
@@ -135,7 +135,6 @@
 //Periheral Clock {{
 #define  APB_CLK_FREQ                                ( 80*1000000 )
 #define  MODEM_REQUIRED_MIN_APB_CLK_FREQ             ( 80*1000000 )
-#define  REF_CLK_FREQ                                ( 1000000 )
 //}}
 
 /* Overall memory map */

@@ -34,6 +34,8 @@ extern "C" {
 #if SOC_LP_IO_CLOCK_IS_INDEPENDENT
 /**
  * Enable rtcio module clock.
+ *
+ * @param enable True to enable the clock, false to disable.
  */
 #define rtcio_hal_enable_io_clock(enable) rtcio_ll_enable_io_clock(enable)
 #endif
@@ -63,14 +65,6 @@ extern "C" {
 #define rtcio_hal_output_disable(rtcio_num) rtcio_ll_output_disable(rtcio_num)
 
 /**
- * Set RTCIO output level.
- *
- * @param rtcio_num The index of rtcio. 0 ~ SOC_RTCIO_PIN_COUNT.
- * @param level 0: output low; ~0: output high.
- */
-#define rtcio_hal_set_level(rtcio_num, level) rtcio_ll_set_level(rtcio_num, level)
-
-/**
  * Enable rtcio input.
  *
  * @param rtcio_num The index of rtcio. 0 ~ SOC_RTCIO_PIN_COUNT.
@@ -83,14 +77,6 @@ extern "C" {
  * @param rtcio_num The index of rtcio. 0 ~ SOC_RTCIO_PIN_COUNT.
  */
 #define rtcio_hal_input_disable(rtcio_num) rtcio_ll_input_disable(rtcio_num)
-
-/**
- * Get RTCIO input level.
- *
- * @param rtcio_num The index of rtcio. 0 ~ SOC_RTCIO_PIN_COUNT.
- * @return 0: input low; ~0: input high.
- */
-#define rtcio_hal_get_level(rtcio_num) rtcio_ll_get_level(rtcio_num)
 
 /**
  * @brief Set RTC GPIO pad drive capability.
@@ -217,23 +203,23 @@ void rtcio_hal_iomux_output(int rtcio_num, int func);
 
 #if SOC_LP_GPIO_MATRIX_SUPPORTED
 /**
- * Select RTC GPIO input to a signal
+ * @brief Set pad input to a LP peripheral signal through the LP GPIO matrix
  *
  * @param rtcio_num The index of rtcio. 0 ~ SOC_RTCIO_PIN_COUNT.
  * @param signal_idx LP peripheral signal index.
- * @param inv inv True to invert input signal; False then no invert.
+ * @param inv True to invert input signal; False then no invert.
  */
-#define rtcio_hal_matrix_in(rtcio_num, signal_idx, inv) rtcio_ll_matrix_in(rtcio_num, signal_idx, inv)
+void rtcio_hal_matrix_in(int rtcio_num, uint32_t signal_idx, bool inv);
 
 /**
- * Select signal output to a RTC GPIO
+ * @brief Set LP peripheral output to an RTC IO pad through the LP GPIO matrix
  *
  * @param rtcio_num The index of rtcio. 0 ~ SOC_RTCIO_PIN_COUNT.
  * @param signal_idx LP peripheral signal index.
  * @param out_inv True to invert output signal; False then no invert.
  * @param oen_inv True to invert output enable signal; False then no invert.
  */
-#define rtcio_hal_matrix_out(rtcio_num, signal_idx, out_inv, oen_inv) rtcio_ll_matrix_out(rtcio_num, signal_idx, out_inv, oen_inv)
+void rtcio_hal_matrix_out(int rtcio_num, uint32_t signal_idx, bool out_inv, bool oen_inv);
 #endif // SOC_LP_GPIO_MATRIX_SUPPORTED
 
 #endif // SOC_RTCIO_INPUT_OUTPUT_SUPPORTED
@@ -267,8 +253,6 @@ void rtcio_hal_iomux_output(int rtcio_num, int func);
  * input/output enable, input/output value, function, drive strength values.
  * This function is useful when going into light or deep sleep mode to prevent
  * the pin configuration from changing.
- *
- * @param rtcio_num The index of rtcio. 0 ~ SOC_RTCIO_PIN_COUNT.
  */
 #define rtcio_hal_hold_all() rtcio_ll_force_hold_all()
 
@@ -276,7 +260,6 @@ void rtcio_hal_iomux_output(int rtcio_num, int func);
  * Disable hold function on all RTC IO pads.
  *
  * @note If disable the pad hold, the status of pad maybe changed in sleep mode.
- * @param rtcio_num The index of rtcio. 0 ~ SOC_RTCIO_PIN_COUNT.
  */
 #define rtcio_hal_unhold_all() rtcio_ll_force_unhold_all()
 #endif // SOC_RTCIO_HOLD_SUPPORTED
@@ -302,7 +285,7 @@ void rtcio_hal_iomux_output(int rtcio_num, int func);
  * Set specific logic level on an RTC IO pin as a ext0 wakeup trigger.
  *
  * @param rtcio_num The index of rtcio. 0 ~ SOC_RTCIO_PIN_COUNT.
- * @param level Logic level (0)
+ * @param level Logic level (0: low level trigger, 1: high level trigger)
  */
 #define rtcio_hal_ext0_set_wakeup_pin(rtcio_num, level)     rtcio_ll_ext0_set_wakeup_pin(rtcio_num, level)
 
@@ -323,7 +306,7 @@ void rtcio_hal_iomux_output(int rtcio_num, int func);
  *
  * @param rtcio_num The index of rtcio. 0 ~ SOC_RTCIO_PIN_COUNT.
  */
-void rtcio_hal_isolate(int rtc_num);
+void rtcio_hal_isolate(int rtcio_num);
 
 #endif
 
@@ -337,10 +320,23 @@ void rtcio_hal_isolate(int rtc_num);
 #define rtc_hal_gpio_get_wakeup_status()                            rtcio_hal_get_interrupt_status()
 #define rtc_hal_gpio_clear_wakeup_status()                          rtcio_hal_clear_interrupt_status()
 
+#if SOC_RTC_GPIO_EDGE_WAKEUP_SUPPORTED
+/**
+ * @brief Clear the latched edge-wakeup state for a GPIO that is enabled for
+ *        peripheral-powerdown-sleep wakeup in edge mode.
+ *
+ * Must be called before entering sleep on every pin configured for posedge/negedge/anyedge
+ * wakeup, otherwise a stale latched edge would immediately wake the chip.
+ *
+ * @param hal      Context of the HAL layer (unused, kept for API symmetry).
+ * @param gpio_num GPIO number.
+ */
+#define gpio_hal_clear_hp_periph_pd_sleep_edge_wakeup_latch(hal, gpio_num)  rtcio_ll_clear_edge_wakeup_latch(rtc_io_num_map[gpio_num])
+#endif //SOC_RTC_GPIO_EDGE_WAKEUP_SUPPORTED
+
 /**
  * @brief Get the status of whether an IO is used for sleep wake-up.
  *
- * @param hw Peripheral GPIO hardware instance address.
  * @param rtcio_num The index of rtcio. 0 ~ SOC_RTCIO_PIN_COUNT.
  * @return True if the pin is enabled to wake up from deep-sleep
  */

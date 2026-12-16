@@ -19,7 +19,7 @@ TEST(ArduinoCoreApi, ReportsCoreAndChipVersions) {
   EXPECT_EQ(analogReadMilliVolts(255), 0);
   EXPECT_NE(getSupportedCpuFrequencyMhz(), nullptr);
   EXPECT_STREQ(ESP.getCoreVersion(), "4.0.0");
-  EXPECT_STREQ(ESP.getSdkVersion(), "v6.0.2");
+  EXPECT_STREQ(ESP.getSdkVersion(), "v6.1.1");
 }
 
 // Verifies boot registration leaves occupied pins alone and never clears a new

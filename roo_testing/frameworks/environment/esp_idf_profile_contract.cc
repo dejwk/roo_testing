@@ -21,7 +21,7 @@ constexpr bool StringEquals(const char* lhs, const char* rhs) {
   return *lhs == *rhs;
 }
 
-static_assert(StringEquals(IDF_VER, "v6.0.2"),
+static_assert(StringEquals(IDF_VER, "v6.1.1"),
               "IDF_VER does not match the imported ESP-IDF sources");
 
 }  // namespace

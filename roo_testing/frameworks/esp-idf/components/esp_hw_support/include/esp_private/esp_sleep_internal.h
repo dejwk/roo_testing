@@ -8,6 +8,7 @@
 #include <stdbool.h>
 #include "sdkconfig.h"
 #include "esp_sleep.h"
+#include "hal/uart_types.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -97,14 +98,36 @@ esp_err_t esp_sleep_acquire_lp_use_xtal(void);
 esp_err_t esp_sleep_release_lp_use_xtal(void);
 #endif
 
-#if !SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP
+#if !SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP || SOC_GPIO_NEED_SOFT_ISOLATE_DURING_PD
 /**
- * @brief Isolate all digital IOs except those that are held during deep sleep
+ * @brief Soft-isolate valid digital IO pads (SOC_GPIO_VALID_DIGITAL_IO_PAD_MASK) for leakage control
  *
- * Reduce digital IOs current leakage during deep sleep.
+ * Skips pads that are digitally held and pads reserved by the driver (only for light sleep).
+ * MSPI signal pads are not in this pass; use esp_sleep_isolate_mspi_gpio() after cache/MSPI idle.
+ *
+ * @param dslp  If false, back up each pad's pu/pd/ie/oe/fun_sel before isolating so that
+ *              esp_sleep_restore_isolated_digital_gpio() can restore them later after wakeup.
+ *              Pass true indicating that backup/restore is not needed, just isolate the pads (i.e. deep sleep).
  */
-void esp_sleep_isolate_digital_gpio(void);
-#endif
+void esp_sleep_isolate_digital_gpio(bool dslp);
+
+/**
+ * @brief Backup and isolate (or pull up) the five base MSPI lines (CLK/Q/D/HD/WP)
+ *
+ * If CONFIG_ESP_SLEEP_MSPI_NEED_ALL_IO_PU && !SOC_MSPI_HAS_INDEPENT_IOMUX, enables pull-up only;
+ * otherwise full pad isolate like esp_sleep_isolate_digital_gpio. Intended after SPI bus is idle
+ * (e.g. light sleep with TOP power-down).
+ */
+void esp_sleep_isolate_mspi_gpio(void);
+
+/**
+ * @brief Restore pu/pd/ie/oe and IOMUX fun_sel for every GPIO in the soft-isolate backup bitmap
+ *
+ * Reverses esp_sleep_isolate_digital_gpio / esp_sleep_isolate_mspi_gpio. Call after wake before
+ * normal Flash access.
+ */
+void esp_sleep_restore_isolated_digital_gpio(void);
+#endif // !SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP || SOC_GPIO_NEED_SOFT_ISOLATE_DURING_PD
 
 #if SOC_PM_SUPPORT_PMU_CLK_ICG
 /**
@@ -112,17 +135,26 @@ void esp_sleep_isolate_digital_gpio(void);
  */
 typedef enum {
     ESP_SLEEP_CLOCK_IOMUX,  //!< The clock ICG cell mapping of IOMUX
-    ESP_SLEEP_CLOCK_LEDC,   //!< The clock ICG cell mapping of LEDC
+    ESP_SLEEP_CLOCK_LEDC0,   //!< The clock ICG cell mapping of LEDC0
     ESP_SLEEP_CLOCK_UART0,   //!< The clock ICG cell mapping of UART0
     ESP_SLEEP_CLOCK_UART1,   //!< The clock ICG cell mapping of UART1
 #if SOC_UART_HP_NUM > 2
     ESP_SLEEP_CLOCK_UART2,   //!< The clock ICG cell mapping of UART2
+#endif
+#if SOC_UART_HP_NUM > 3
+    ESP_SLEEP_CLOCK_UART3,   //!< The clock ICG cell mapping of UART3
+#endif
+#if SOC_UART_HP_NUM > 4
+    ESP_SLEEP_CLOCK_UART4,   //!< The clock ICG cell mapping of UART4
 #endif
 #if SOC_BLE_USE_WIFI_PWR_CLK_WORKAROUND
     ESP_SLEEP_CLOCK_BT_USE_WIFI_PWR_CLK,  //!< The clock ICG cell remapping of RETENTION
 #endif
     ESP_SLEEP_CLOCK_MAX     //!< Number of ICG cells
 } esp_sleep_clock_t;
+
+// Get UART sleep clock with giving uart num (num must be a valid HP UART port)
+#define SLEEP_UART_ICG(num) ((esp_sleep_clock_t)(ESP_SLEEP_CLOCK_UART0 + (num)))
 
 /**
  * @brief Clock ICG options

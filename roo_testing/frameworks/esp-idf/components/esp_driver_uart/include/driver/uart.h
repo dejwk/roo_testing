@@ -34,12 +34,13 @@ extern "C" {
  */
 typedef struct {
     int baud_rate;                      /*!< UART baud rate
-                                             Note that the actual baud rate set could have a slight deviation from the user-configured value due to rounding error*/
-    uart_word_length_t data_bits;       /*!< UART byte size*/
-    uart_parity_t parity;               /*!< UART parity mode*/
-    uart_stop_bits_t stop_bits;         /*!< UART stop bits*/
-    uart_hw_flowcontrol_t flow_ctrl;    /*!< UART HW flow control mode (cts/rts)*/
-    uint8_t rx_flow_ctrl_thresh;        /*!< UART HW RTS threshold*/
+                                             Note that the actual baud rate set could have a slight deviation from the user-configured value due to rounding error */
+    uart_word_length_t data_bits;       /*!< UART byte size */
+    uart_parity_t parity;               /*!< UART parity mode */
+    uart_stop_bits_t stop_bits;         /*!< UART stop bits */
+    uart_hw_flowcontrol_t flow_ctrl;    /*!< UART HW flow control mode (cts/rts) */
+    uint8_t rx_flow_ctrl_thresh;        /*!< UART HW RTS threshold */
+    uint32_t rx_glitch_filt_thresh;     /*!< The width of the glitch on the RX signal to be filtered (unit: ns). If set to 0, then RX signal filter is disabled. */
     union {
         uart_sclk_t source_clk;             /*!< UART source clock selection */
 #if (SOC_UART_LP_NUM >= 1)
@@ -282,10 +283,12 @@ esp_err_t uart_set_hw_flow_ctrl(uart_port_t uart_num, uart_hw_flowcontrol_t flow
 /**
  * @brief Set software flow control.
  *
+ * The XON and XOFF characters are '0x11' and '0x13' respectively.
+ *
  * @param uart_num   UART port number, the max port number is (UART_NUM_MAX -1)
- * @param enable     switch on or off
- * @param rx_thresh_xon  low water mark
- * @param rx_thresh_xoff high water mark
+ * @param enable     Enable or disable software flow control feature
+ * @param rx_thresh_xon  Low RX FIFO water mark for TX to send XON character
+ * @param rx_thresh_xoff High RX FIFO water mark for TX to send XOFF character
  *
  * @return
  *     - ESP_OK   Success
@@ -832,7 +835,8 @@ esp_err_t uart_get_collision_flag(uart_port_t uart_num, bool* collision_flag);
  *      - ESP_ERR_INVALID_ARG if uart_num is incorrect or wakeup_threshold is
  *        outside of [3, 0x3ff] range.
  */
-esp_err_t uart_set_wakeup_threshold(uart_port_t uart_num, int wakeup_threshold);
+esp_err_t uart_set_wakeup_threshold(uart_port_t uart_num, int wakeup_threshold)
+__attribute__((deprecated("use uart_wakeup_setup instead")));
 
 /**
  * @brief Get the number of RX pin signal edges for light sleep wakeup.
@@ -847,7 +851,8 @@ esp_err_t uart_set_wakeup_threshold(uart_port_t uart_num, int wakeup_threshold);
  *      - ESP_OK on success
  *      - ESP_ERR_INVALID_ARG if out_wakeup_threshold is NULL
  */
-esp_err_t uart_get_wakeup_threshold(uart_port_t uart_num, int* out_wakeup_threshold);
+esp_err_t uart_get_wakeup_threshold(uart_port_t uart_num, int* out_wakeup_threshold)
+__attribute__((deprecated));
 
 /**
   * @brief Wait until UART tx memory empty and the last char send ok (polling mode).
@@ -896,6 +901,7 @@ typedef struct {
     int rx_io_num;                      /*!< GPIO pin number for the incoming signal */
     uart_sclk_t source_clk;             /*!< The higher the frequency of the clock source, the more accurate the detected bitrate value;
                                              The slower the frequency of the clock source, the slower the bitrate can be measured */
+    uint32_t rx_glitch_filt_thresh;     /*!< The width of the glitch on the incoming signal to be filtered (unit: ns). If set to 0, then glitch filter is disabled. */
 } uart_bitrate_detect_config_t;
 
 /**

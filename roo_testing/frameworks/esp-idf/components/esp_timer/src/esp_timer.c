@@ -1,11 +1,12 @@
 /*
- * SPDX-FileCopyrightText: 2017-2025 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2017-2026 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
 
-#include <sys/param.h>
 #include <inttypes.h>
+#include <sys/param.h>
+#include <stdarg.h>
 #include <string.h>
 #include "soc/soc.h"
 #include "esp_types.h"
@@ -39,12 +40,13 @@
 typedef enum {
     FL_ISR_DISPATCH_METHOD   = (1 << 0),  //!< 0=Callback is called from timer task, 1=Callback is called from timer ISR
     FL_SKIP_UNHANDLED_EVENTS = (1 << 1),  //!< 0=NOT skip unhandled events for periodic timers, 1=Skip unhandled events for periodic timers
+    FL_CALLBACK_IS_RUNNING   = (1 << 2),  //!< 0=Callback is NOT running, 1=Callback is running
 } flags_t;
 
 struct esp_timer {
     uint64_t alarm;
     uint64_t period: 56;
-    flags_t flags: 8;
+    volatile flags_t flags: 8;
     union {
         esp_timer_cb_t callback;
         uint32_t event_id;
@@ -62,10 +64,11 @@ struct esp_timer {
 
 static inline bool is_initialized(void);
 static esp_err_t timer_insert(esp_timer_handle_t timer, bool without_update_alarm);
-static esp_err_t timer_remove(esp_timer_handle_t timer);
+static void timer_remove(esp_timer_handle_t timer);
 static bool timer_armed(esp_timer_handle_t timer);
 static void timer_list_lock(esp_timer_dispatch_t timer_type);
 static void timer_list_unlock(esp_timer_dispatch_t timer_type);
+static esp_err_t timer_restart(esp_timer_handle_t timer, uint64_t timeout_us, uint64_t alarm_us);
 
 #if WITH_PROFILING
 static void timer_insert_inactive(esp_timer_handle_t timer);
@@ -135,18 +138,38 @@ esp_err_t esp_timer_create(const esp_timer_create_args_t* args,
 */
 esp_err_t ESP_TIMER_IRAM_ATTR esp_timer_restart(esp_timer_handle_t timer, uint64_t timeout_us)
 {
+    return timer_restart(timer, timeout_us, 0);
+}
+
+esp_err_t ESP_TIMER_IRAM_ATTR esp_timer_restart_at(esp_timer_handle_t timer, uint64_t period_us, uint64_t first_alarm_us)
+{
+    const uint64_t min_overhead_us = esp_timer_impl_get_min_period_us();
+    if (first_alarm_us + min_overhead_us < esp_timer_impl_get_time()) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return timer_restart(timer, period_us, first_alarm_us);
+}
+
+static esp_err_t ESP_TIMER_IRAM_ATTR timer_restart(esp_timer_handle_t timer, uint64_t timeout_us, uint64_t first_alarm_us)
+{
     esp_err_t ret = ESP_OK;
 
     if (timer == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
 
-    if (!is_initialized() || !timer_armed(timer)) {
+    if (!is_initialized()) {
         return ESP_ERR_INVALID_STATE;
     }
 
     esp_timer_dispatch_t dispatch_method = timer->flags & FL_ISR_DISPATCH_METHOD;
     timer_list_lock(dispatch_method);
+
+    /* The timer may expire while this task is waiting for the list lock. */
+    if (!timer_armed(timer)) {
+        timer_list_unlock(dispatch_method);
+        return ESP_ERR_INVALID_STATE;
+    }
 
     const int64_t now = esp_timer_impl_get_time();
     const uint64_t period = timer->period;
@@ -154,32 +177,30 @@ esp_err_t ESP_TIMER_IRAM_ATTR esp_timer_restart(esp_timer_handle_t timer, uint64
     /* We need to remove the timer to the list of timers and reinsert it at
      * the right position. In fact, the timers are sorted by their alarm value
      * (earliest first) */
-    ret = timer_remove(timer);
+    timer_remove(timer);
 
-    if (ret == ESP_OK) {
-        /* Two cases here:
-         * - if the alarm was a periodic one, i.e. `period` is not 0, the given timeout_us becomes the new period
-         * - if the alarm was a one-shot one, i.e. `period` is 0, it remains non-periodic. */
-        if (period != 0) {
-            /* Remove function got rid of the alarm and period fields, restore them */
-            const uint64_t min_period = esp_timer_impl_get_min_period_us();
-            const uint64_t new_period = MAX(timeout_us, min_period);
-            timer->alarm = now + new_period;
-            timer->period = new_period;
-        } else {
-            /* The new one-shot alarm shall be triggered timeout_us after the current time */
-            timer->alarm = now + timeout_us;
-            timer->period = 0;
-        }
-        ret = timer_insert(timer, false);
+    /* Two cases here:
+     * - if the alarm was a periodic one, i.e. `period` is not 0, the given timeout_us becomes the new period
+     * - if the alarm was a one-shot one, i.e. `period` is 0, it remains non-periodic. */
+    if (period != 0) {
+        /* Remove function got rid of the alarm and period fields, restore them */
+        const uint64_t min_period = esp_timer_impl_get_min_period_us();
+        const uint64_t new_period = MAX(timeout_us, min_period);
+        timer->alarm = (first_alarm_us != 0) ? first_alarm_us : now + new_period;
+        timer->period = new_period;
+    } else {
+        /* The new one-shot alarm shall be triggered timeout_us after the current time */
+        timer->alarm = (first_alarm_us != 0) ? first_alarm_us : now + timeout_us;
+        timer->period = 0;
     }
+    ret = timer_insert(timer, false);
 
     timer_list_unlock(dispatch_method);
 
     return ret;
 }
 
-esp_err_t ESP_TIMER_IRAM_ATTR esp_timer_start_once(esp_timer_handle_t timer, uint64_t timeout_us)
+static esp_err_t ESP_TIMER_IRAM_ATTR timer_init(esp_timer_handle_t timer, uint64_t period_us, uint64_t first_alarm_us)
 {
     if (timer == NULL) {
         return ESP_ERR_INVALID_ARG;
@@ -187,7 +208,7 @@ esp_err_t ESP_TIMER_IRAM_ATTR esp_timer_start_once(esp_timer_handle_t timer, uin
     if (!is_initialized()) {
         return ESP_ERR_INVALID_STATE;
     }
-    int64_t alarm = esp_timer_get_time() + timeout_us;
+
     esp_timer_dispatch_t dispatch_method = timer->flags & FL_ISR_DISPATCH_METHOD;
     esp_err_t err;
 
@@ -201,37 +222,7 @@ esp_err_t ESP_TIMER_IRAM_ATTR esp_timer_start_once(esp_timer_handle_t timer, uin
     if (timer_armed(timer)) {
         err = ESP_ERR_INVALID_STATE;
     } else {
-        timer->alarm = alarm;
-        timer->period = 0;
-#if WITH_PROFILING
-        timer->times_armed++;
-#endif
-        err = timer_insert(timer, false);
-    }
-    timer_list_unlock(dispatch_method);
-    return err;
-}
-
-esp_err_t ESP_TIMER_IRAM_ATTR esp_timer_start_periodic(esp_timer_handle_t timer, uint64_t period_us)
-{
-    if (timer == NULL) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (!is_initialized()) {
-        return ESP_ERR_INVALID_STATE;
-    }
-    uint64_t min_period = esp_timer_impl_get_min_period_us();
-    period_us = MAX(period_us, min_period);
-    int64_t alarm = esp_timer_get_time() + period_us;
-    esp_timer_dispatch_t dispatch_method = timer->flags & FL_ISR_DISPATCH_METHOD;
-    esp_err_t err;
-    timer_list_lock(dispatch_method);
-
-    /* Check if the timer is armed once the list is locked to avoid a data race */
-    if (timer_armed(timer)) {
-        err = ESP_ERR_INVALID_STATE;
-    } else {
-        timer->alarm = alarm;
+        timer->alarm = first_alarm_us;
         timer->period = period_us;
 #if WITH_PROFILING
         timer->times_armed++;
@@ -243,6 +234,37 @@ esp_err_t ESP_TIMER_IRAM_ATTR esp_timer_start_periodic(esp_timer_handle_t timer,
     return err;
 }
 
+esp_err_t ESP_TIMER_IRAM_ATTR esp_timer_start_once(esp_timer_handle_t timer, uint64_t timeout_us)
+{
+    return timer_init(timer, 0, esp_timer_get_time() + timeout_us);
+}
+
+esp_err_t ESP_TIMER_IRAM_ATTR esp_timer_start_once_at(esp_timer_handle_t timer, uint64_t alarm_us)
+{
+    const uint64_t min_overhead_us = esp_timer_impl_get_min_period_us();
+    if (alarm_us + min_overhead_us < esp_timer_impl_get_time()) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return timer_init(timer, 0, alarm_us);
+}
+
+esp_err_t ESP_TIMER_IRAM_ATTR esp_timer_start_periodic(esp_timer_handle_t timer, uint64_t period_us)
+{
+    uint64_t min_period = esp_timer_impl_get_min_period_us();
+    period_us = MAX(period_us, min_period);
+    return timer_init(timer, period_us, esp_timer_get_time() + period_us);
+}
+
+esp_err_t ESP_TIMER_IRAM_ATTR esp_timer_start_periodic_at(esp_timer_handle_t timer, uint64_t period_us, uint64_t first_alarm_us)
+{
+    const uint64_t min_overhead_us = esp_timer_impl_get_min_period_us();
+    if (first_alarm_us + min_overhead_us < esp_timer_impl_get_time()) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    period_us = MAX(period_us, min_overhead_us);
+    return timer_init(timer, period_us, first_alarm_us);
+}
+
 esp_err_t ESP_TIMER_IRAM_ATTR esp_timer_stop(esp_timer_handle_t timer)
 {
     if (timer == NULL) {
@@ -252,7 +274,7 @@ esp_err_t ESP_TIMER_IRAM_ATTR esp_timer_stop(esp_timer_handle_t timer)
         return ESP_ERR_INVALID_STATE;
     }
     esp_timer_dispatch_t dispatch_method = timer->flags & FL_ISR_DISPATCH_METHOD;
-    esp_err_t err;
+    esp_err_t err = ESP_OK;
 
     timer_list_lock(dispatch_method);
 
@@ -260,10 +282,86 @@ esp_err_t ESP_TIMER_IRAM_ATTR esp_timer_stop(esp_timer_handle_t timer)
     if (!timer_armed(timer)) {
         err = ESP_ERR_INVALID_STATE;
     } else {
-        err = timer_remove(timer);
+        timer_remove(timer);
     }
     timer_list_unlock(dispatch_method);
     return err;
+}
+
+static inline bool is_callback_running(esp_timer_handle_t timer, esp_timer_dispatch_t dispatch_method)
+{
+    timer_list_lock(dispatch_method);
+    bool callback_running = (timer != NULL) && (timer->flags & FL_CALLBACK_IS_RUNNING) != 0;
+    timer_list_unlock(dispatch_method);
+    return callback_running;
+}
+
+esp_err_t esp_timer_stop_blocking(esp_timer_handle_t timer, uint32_t timeout_ticks)
+{
+    if (timer == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    if (!is_initialized()) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    esp_timer_dispatch_t dispatch_method = timer->flags & FL_ISR_DISPATCH_METHOD;
+
+    timer_list_lock(dispatch_method);
+
+    bool callback_running = (timer->flags & FL_CALLBACK_IS_RUNNING) != 0;
+    /* Check if the timer is armed once the list is locked to avoid a data race */
+    if (timer_armed(timer)) {
+        timer_remove(timer);
+    }
+
+    timer_list_unlock(dispatch_method);
+
+    if (callback_running) {
+        // timer_process_alarm() releases the timer list lock while executing the callback.
+        // So it is possible that timer is disarmed but its callback is still running.
+        // To guarantee that the callback will not run after esp_timer_stop_blocking(),
+        // we need to wait for the callback to complete here.
+
+        // In ISR context: do not wait to avoid blocking
+        if (xPortInIsrContext()) {
+            return ESP_ERR_NOT_FINISHED;
+        }
+
+        if (xTaskGetCurrentTaskHandle() == s_timer_task) {
+            // Called from the esp_timer task context (i.e., the callback owner is a TASK-dispatch timer).
+            // Concurrency model:
+            // - TASK-dispatch callbacks are executed by a single esp_timer task and are strictly serialized.
+            //   Therefore, only one TASK callback can be running at any time.
+            // - If CONFIG_ESP_TIMER_SUPPORTS_ISR_DISPATCH_METHOD is enabled,
+            //   ISR-dispatch callbacks and TASK-dispatch callbacks may be running at the same time.
+            if (dispatch_method == ESP_TIMER_TASK) {
+                // Only one ESP_TIMER_TASK callback can be running at any time.
+                // So we are stopping the timer from its own callback context:
+                // the callback will complete naturally after this function returns.
+                return ESP_OK;
+            }
+
+            // Stopping a running ISR-dispatch timer from a foreign callback:
+            // we cannot wait for ISR context to complete, and blocking the esp_timer task would
+            // stall TASK-dispatch callbacks. Report that the timer callback is still running.
+            return ESP_ERR_NOT_FINISHED;
+        }
+
+        TickType_t start_time = xTaskGetTickCount();
+        while (is_callback_running(timer, dispatch_method)) {
+            if (timeout_ticks != portMAX_DELAY) {
+                TickType_t elapsed = xTaskGetTickCount() - start_time;
+                if (elapsed >= timeout_ticks) {
+                    return ESP_ERR_TIMEOUT;
+                }
+            }
+            vTaskDelay(1);
+        }
+    }
+
+    return ESP_OK;
 }
 
 esp_err_t esp_timer_delete(esp_timer_handle_t timer)
@@ -322,10 +420,10 @@ static ESP_TIMER_IRAM_ATTR esp_err_t timer_insert(esp_timer_handle_t timer, bool
     return ESP_OK;
 }
 
-static ESP_TIMER_IRAM_ATTR esp_err_t timer_remove(esp_timer_handle_t timer)
+// It should be always called with the timer list locked
+static ESP_TIMER_IRAM_ATTR void timer_remove(esp_timer_handle_t timer)
 {
     esp_timer_dispatch_t dispatch_method = timer->flags & FL_ISR_DISPATCH_METHOD;
-    timer_list_lock(dispatch_method);
     esp_timer_handle_t first_timer = LIST_FIRST(&s_timers[dispatch_method]);
     LIST_REMOVE(timer, list_entry);
     timer->alarm = 0;
@@ -341,8 +439,6 @@ static ESP_TIMER_IRAM_ATTR esp_err_t timer_remove(esp_timer_handle_t timer)
 #if WITH_PROFILING
     timer_insert_inactive(timer);
 #endif
-    timer_list_unlock(dispatch_method);
-    return ESP_OK;
 }
 
 #if WITH_PROFILING
@@ -387,13 +483,12 @@ static ESP_TIMER_IRAM_ATTR void timer_list_unlock(esp_timer_dispatch_t timer_typ
 }
 
 #ifdef CONFIG_ESP_TIMER_SUPPORTS_ISR_DISPATCH_METHOD
-static ESP_TIMER_IRAM_ATTR bool timer_process_alarm(esp_timer_dispatch_t dispatch_method)
-#else
-static bool timer_process_alarm(esp_timer_dispatch_t dispatch_method)
+ESP_TIMER_IRAM_ATTR
 #endif
+// Keep this as a standalone symbol because ldgen maps it by name.
+static void __attribute__((noinline, noclone)) timer_process_alarm(esp_timer_dispatch_t dispatch_method)
 {
     timer_list_lock(dispatch_method);
-    bool processed = false;
     esp_timer_handle_t it;
     while (1) {
         it = LIST_FIRST(&s_timers[dispatch_method]);
@@ -403,7 +498,6 @@ static bool timer_process_alarm(esp_timer_dispatch_t dispatch_method)
             break;
         }
         ESP_COMPILER_DIAGNOSTIC_POP("-Wanalyzer-use-after-free")
-        processed = true;
         LIST_REMOVE(it, list_entry);
         if (it->event_id == EVENT_ID_DELETE_TIMER) {
             // It is handled only by ESP_TIMER_TASK (see esp_timer_delete()).
@@ -412,6 +506,7 @@ static bool timer_process_alarm(esp_timer_dispatch_t dispatch_method)
             free(it);
             it = NULL;
         } else {
+            it->flags |= FL_CALLBACK_IS_RUNNING;
             if (it->period > 0) {
                 int skipped = (now - it->alarm) / it->period;
                 if ((it->flags & FL_SKIP_UNHANDLED_EVENTS) && (skipped > 1)) {
@@ -437,23 +532,16 @@ static bool timer_process_alarm(esp_timer_dispatch_t dispatch_method)
             timer_list_unlock(dispatch_method);
             (*callback)(arg);
             timer_list_lock(dispatch_method);
+            it->flags &= ~FL_CALLBACK_IS_RUNNING;
 #if WITH_PROFILING
             it->times_triggered++;
             it->total_callback_run_time += esp_timer_impl_get_time() - callback_start;
 #endif
         }
     } // while(1)
-    if (it) {
-        if (dispatch_method == ESP_TIMER_TASK || (dispatch_method != ESP_TIMER_TASK && processed == true)) {
-            esp_timer_impl_set_alarm_id(it->alarm, dispatch_method);
-        }
-    } else {
-        if (processed) {
-            esp_timer_impl_set_alarm_id(UINT64_MAX, dispatch_method);
-        }
-    }
+    uint64_t next_alarm = (it != NULL) ? it->alarm : UINT64_MAX;
+    esp_timer_impl_set_alarm_id(next_alarm, dispatch_method);
     timer_list_unlock(dispatch_method);
-    return processed;
 }
 
 static void timer_task(void* arg)
@@ -471,24 +559,30 @@ ESP_TIMER_IRAM_ATTR void esp_timer_isr_dispatch_need_yield(void)
     assert(xPortInIsrContext());
     s_isr_dispatch_need_yield = pdTRUE;
 }
+
 #endif
 
 static void ESP_TIMER_IRAM_ATTR timer_alarm_handler(void* arg)
 {
     BaseType_t xHigherPriorityTaskWoken = pdFALSE;
-    bool isr_timers_processed = false;
 
 #ifdef CONFIG_ESP_TIMER_SUPPORTS_ISR_DISPATCH_METHOD
-    esp_timer_impl_try_to_set_next_alarm();
-    // process timers with ISR dispatch method
-    isr_timers_processed = timer_process_alarm(ESP_TIMER_ISR);
+    uint32_t due_alarm_mask = esp_timer_impl_claim_due_alarms();
+
+    if (due_alarm_mask & (1U << ESP_TIMER_ISR)) {
+        timer_process_alarm(ESP_TIMER_ISR);
+    }
+
     xHigherPriorityTaskWoken = s_isr_dispatch_need_yield;
     s_isr_dispatch_need_yield = pdFALSE;
-#endif
 
-    if (isr_timers_processed == false) {
+    if (due_alarm_mask & (1U << ESP_TIMER_TASK)) {
         vTaskNotifyGiveFromISR(s_timer_task, &xHigherPriorityTaskWoken);
     }
+#else
+    vTaskNotifyGiveFromISR(s_timer_task, &xHigherPriorityTaskWoken);
+#endif
+
     if (xHigherPriorityTaskWoken == pdTRUE) {
         portYIELD_FROM_ISR();
     }
@@ -605,28 +699,54 @@ esp_err_t esp_timer_deinit(void)
     return ESP_OK;
 }
 
+static void append_to_buffer(char** dst, size_t* dst_size, const char* format, ...)
+{
+    /* Defensive: avoid underflow in the truncation path below if no space remains. */
+    if (*dst_size == 0) {
+        return;
+    }
+
+    va_list args;
+    va_start(args, format);
+    int cb = vsnprintf(*dst, *dst_size, format, args);
+    va_end(args);
+
+    if (cb < 0) {
+        return;
+    }
+
+    /* On truncation, snprintf returns the full would-be length. Keep the
+     * cursor inside the buffer and preserve the terminating NUL byte.
+     */
+    if ((size_t) cb >= *dst_size) {
+        *dst += *dst_size - 1;
+        *dst_size = 1;
+        return;
+    }
+
+    *dst += cb;
+    *dst_size -= cb;
+}
+
 static void print_timer_info(esp_timer_handle_t t, char** dst, size_t* dst_size)
 {
 #if WITH_PROFILING
-    size_t cb;
     // name is optional, might be missed.
     if (t->name) {
-        cb = snprintf(*dst, *dst_size, "%-20.20s  ", t->name);
+        append_to_buffer(dst, dst_size, "%-20.20s  ", t->name);
     } else {
-        cb = snprintf(*dst, *dst_size, "timer@%-10p  ", t);
+        append_to_buffer(dst, dst_size, "timer@%-10p  ", t);
     }
 
-    cb += snprintf(*dst + cb, *dst_size - cb, "%-10" PRIu64 "  %-12" PRIu64 "  %-12d  %-12d  %-12d  %-12" PRIu64 "\n",
-                   (uint64_t)t->period, t->alarm, t->times_armed,
-                   t->times_triggered, t->times_skipped, t->total_callback_run_time);
+    append_to_buffer(dst, dst_size, "%-10" PRIu64 "  %-12" PRIu64 "  %-12d  %-12d  %-12d  %-12" PRIu64 "\n",
+                     (uint64_t)t->period, t->alarm, t->times_armed,
+                     t->times_triggered, t->times_skipped, t->total_callback_run_time);
     /* keep this in sync with the format string, used in esp_timer_dump */
 #define TIMER_INFO_LINE_LEN 103
 #else
-    size_t cb = snprintf(*dst, *dst_size, "timer@%-14p  %-10" PRIu64 "  %-12" PRIu64 "\n", t, (uint64_t)t->period, t->alarm);
+    append_to_buffer(dst, dst_size, "timer@%-14p  %-10" PRIu64 "  %-12" PRIu64 "\n", t, (uint64_t)t->period, t->alarm);
 #define TIMER_INFO_LINE_LEN 47
 #endif
-    *dst += cb;
-    *dst_size -= cb;
 }
 
 esp_err_t esp_timer_dump(FILE* stream)
@@ -660,6 +780,7 @@ esp_err_t esp_timer_dump(FILE* stream)
      * slightly more and the output will be truncated if that is not enough.
      */
     size_t buf_size = TIMER_INFO_LINE_LEN * (timer_count + 3);
+    /* buf_size is the snprintf size, including NUL; keep one extra byte as slack. */
     char* print_buf = calloc(1, buf_size + 1);
     if (print_buf == NULL) {
         return ESP_ERR_NO_MEM;
@@ -773,5 +894,14 @@ bool ESP_TIMER_IRAM_ATTR esp_timer_is_active(esp_timer_handle_t timer)
     if (timer == NULL) {
         return false;
     }
-    return timer_armed(timer);
+    esp_timer_dispatch_t dispatch_method = timer->flags & FL_ISR_DISPATCH_METHOD;
+
+    timer_list_lock(dispatch_method);
+    // Timer is active if it is armed or its callback is currently running
+    // After esp_timer_stop() timer is disarmed, but its callback may still be running
+    bool active = (timer_armed(timer) && timer->event_id != EVENT_ID_DELETE_TIMER)
+                  || ((timer->flags & FL_CALLBACK_IS_RUNNING) != 0);
+    timer_list_unlock(dispatch_method);
+
+    return active;
 }

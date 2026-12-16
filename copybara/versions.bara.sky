@@ -8,8 +8,9 @@ upstream tag is moved.
 ARDUINO_ESP32_VERSION = "4.0.0"
 ARDUINO_ESP32_REV = "bc8ab15634eb0402d39e1e259a5a4a29be3e6e1c"
 
-ESP_IDF_VERSION = "6.0.2"
-ESP_IDF_REV = "7101770dc6db2667b3c477cc31365dd1acd6db4e"
+# Match the IDF release bundled with Arduino-ESP32 4.0.0.
+ESP_IDF_VERSION = "6.1.1"
+ESP_IDF_REV = "051e4c4eb20346e043cdd47bc388fde75ff8af63"
 
 # Arduino-Pico 6.3.1 pins this exact Pico SDK gitlink (SDK version 2.3.1).
 ARDUINO_PICO_VERSION = "6.3.1"

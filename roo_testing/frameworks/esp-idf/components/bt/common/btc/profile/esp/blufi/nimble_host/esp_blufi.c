@@ -155,9 +155,9 @@ static const struct ble_gatt_svc_def gatt_svr_svcs[] = {
         .uuid = BLE_UUID16_DECLARE(BLUFI_SERVICE_UUID),
         .characteristics = (struct ble_gatt_chr_def[])
         { {
-                /* FALSE POSITIVE: No BLE_GATT_CHR_F_WRITE_ENC/READ_ENC by design.
-                 * BLUFI uses its own app-layer security (DH key exchange + AES + CRC).
-                 * BLE link-layer pairing is impossible before provisioning credentials exist. */
+                /* BLE_GATT_CHR_F_WRITE_ENC/READ_ENC are not set because BLUFI uses its
+                 * own application-layer security (DH key exchange + AES-128 + CRC).
+                 * BLE pairing cannot occur before Wi-Fi credentials are provisioned. */
                 /*** Characteristic: P2E */
                 .uuid = BLE_UUID16_DECLARE(BLUFI_CHAR_P2E_UUID),
                 .access_cb = gatt_svr_access_cb,
@@ -247,18 +247,30 @@ static size_t write_value(uint16_t conn_handle, uint16_t attr_handle,
         return BLE_ATT_ERR_UNLIKELY;
     }
 
-#if !SOC_MPI_SUPPORTED
-    if (s_blufi_rx_queue == NULL) {
-        free(flat_buf);
-        return BLE_ATT_ERR_INSUFFICIENT_RES;
-    }
-#endif
-
     if (value->buf != NULL) {
         os_mbuf_free_chain(value->buf);
         value->buf = NULL;
     }
 
+#if !SOC_MPI_SUPPORTED
+    if (s_blufi_rx_queue == NULL) {
+        free(flat_buf);
+        return BLE_ATT_ERR_INSUFFICIENT_RES;
+    }
+
+    if (pkt_len > 0) {
+        blufi_rx_item_t item = {
+            .data = flat_buf,
+            .len = pkt_len,
+        };
+        if (xQueueSend(s_blufi_rx_queue, &item, 0) != pdTRUE) {
+            free(flat_buf);
+            return BLE_ATT_ERR_INSUFFICIENT_RES;
+        }
+    } else {
+        free(flat_buf);
+    }
+#else /* SOC_MPI_SUPPORTED */
     value->buf = os_msys_get(0, 0);
     if (value->buf == NULL) {
         free(flat_buf);
@@ -274,22 +286,6 @@ static size_t write_value(uint16_t conn_handle, uint16_t attr_handle,
         }
     }
 
-#if !SOC_MPI_SUPPORTED
-    if (pkt_len > 0) {
-        blufi_rx_item_t item = {
-            .data = flat_buf,
-            .len = pkt_len,
-        };
-        if (xQueueSend(s_blufi_rx_queue, &item, 0) != pdTRUE) {
-            os_mbuf_free_chain(value->buf);
-            value->buf = NULL;
-            free(flat_buf);
-            return BLE_ATT_ERR_INSUFFICIENT_RES;
-        }
-    } else {
-        free(flat_buf);
-    }
-#else /* SOC_MPI_SUPPORTED */
     btc_blufi_recv_handler(flat_buf, pkt_len);
     free(flat_buf);
 #endif

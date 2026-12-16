@@ -57,7 +57,7 @@
     *(.gnu.linkonce.s2.*)
     *(.jcr)
 
-    SECTION_MAPPINGS(dram0_data)
+    SECTION_MAPPINGS_WITH_PADDING(dram0_data)
 
     _data_end = ABSOLUTE(.);
   } > dram_seg
@@ -95,6 +95,7 @@
 
     mapping[dram0_data]
     mutable[dram0_data]
+    APP_BUILD_MINIMIZE_BINARY_CHANGES_PADDING();
 
     _data_end_high = ABSOLUTE(.);
   } > dram_high_seg

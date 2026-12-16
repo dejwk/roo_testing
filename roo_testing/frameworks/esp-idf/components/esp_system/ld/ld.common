@@ -11,13 +11,6 @@
 /* CPU instruction prefetch padding size for flash mmap scenario */
 #define _esp_flash_mmap_prefetch_pad_size 16
 
-/* Copy from esp_secure_boot.h */
-#ifdef CONFIG_SECURE_BOOT_ECDSA_KEY_LEN_384_BITS
-#define ESP_SECURE_BOOT_DIGEST_LEN 48
-#else /* !CONFIG_SECURE_BOOT_ECDSA_KEY_LEN_384_BITS */
-#define ESP_SECURE_BOOT_DIGEST_LEN 32
-#endif /* CONFIG_SECURE_BOOT_ECDSA_KEY_LEN_384_BITS */
-
 /*
  * PMP region granularity size
  * Software may determine the PMP granularity by writing zero to pmp0cfg, then writing all ones
@@ -76,11 +69,11 @@
 	/* RTC Reserved is placed before ULP memory, expand it to make sure the ULP start address
 	   has the required alignment */
 	    #define ULP_ALIGNMENT_REQ_BYTES 256
-        #define RESERVE_RTC_MEM ALIGN_UP(ESP_BOOTLOADER_RESERVE_RTC + RTC_TIMER_RESERVE_RTC, ULP_ALIGNMENT_REQ_BYTES)
-    #elif CONFIG_SECURE_BOOT && CONFIG_ESP_ROM_SUPPORT_SECURE_BOOT_FAST_WAKEUP
-        #define RESERVE_RTC_MEM (ESP_BOOTLOADER_RESERVE_RTC + RTC_TIMER_RESERVE_RTC + ESP_SECURE_BOOT_DIGEST_LEN)
+        #define RESERVE_RTC_MEM ALIGN_UP(ESP_BOOTLOADER_RESERVE_RTC + RTC_TIMER_RESERVE_RTC \
+                                         + CONFIG_SECURE_BOOT_ROM_FAST_WAKE_RESERVE_SIZE, ULP_ALIGNMENT_REQ_BYTES)
     #else
-        #define RESERVE_RTC_MEM (ESP_BOOTLOADER_RESERVE_RTC + RTC_TIMER_RESERVE_RTC)
+        #define RESERVE_RTC_MEM (ESP_BOOTLOADER_RESERVE_RTC + RTC_TIMER_RESERVE_RTC \
+                                 + CONFIG_SECURE_BOOT_ROM_FAST_WAKE_RESERVE_SIZE)
     #endif
 
     #if CONFIG_P4_REV3_MSPI_CRASH_AFTER_POWER_UP_WORKAROUND
@@ -115,6 +108,26 @@ ASSERT((ADDR(NEXT_SECTION) == ADDR(PREV_SECTION) + SIZEOF(PREV_SECTION)), \
 #define SECTION_AFTER_FLASH_RODATA .flash.tdata
 #endif
 
+/*
+ * APP_BUILD_MINIMIZE_BINARY_CHANGES_PADDING
+ *
+ * Aligns the current location (.) to CONFIG_APP_BUILD_MINIMIZE_BINARY_CHANGES_PADDING.
+ * If more than half of the alignment block is already consumed,
+ * extra padding is applied to skip to the next boundary.
+ * For example, if the current location (.) is 0x1900 and the padding is 4 KB,
+ * the location will be moved to 0x3000 instead of 0x2000 because less than
+ * half of the current 4 KB block remains (0x2000 - 0x1900 < 2 KB).
+ */
+#if CONFIG_APP_BUILD_MINIMIZE_BINARY_CHANGES
+#define APP_BUILD_MINIMIZE_BINARY_CHANGES_PADDING() \
+  . = ALIGN((. + ( \
+    (CONFIG_APP_BUILD_MINIMIZE_BINARY_CHANGES_PADDING - (ALIGN(CONFIG_APP_BUILD_MINIMIZE_BINARY_CHANGES_PADDING) - .)) + \
+    (CONFIG_APP_BUILD_MINIMIZE_BINARY_CHANGES_PADDING / 2) \
+  )), CONFIG_APP_BUILD_MINIMIZE_BINARY_CHANGES_PADDING);
+#else
+#define APP_BUILD_MINIMIZE_BINARY_CHANGES_PADDING()
+#endif
+
 #if CONFIG_LIBC_PICOLIBC
 # if CONFIG_LIBC_PICOLIBC_NEWLIB_COMPATIBILITY
 #  define PICOLIBC_REENT_STUB 16
@@ -130,3 +143,7 @@ ASSERT((ADDR(NEXT_SECTION) == ADDR(PREV_SECTION) + SIZEOF(PREV_SECTION)), \
 \n    arrays[SECTION_NAME]                          \
 \n    mapping[SECTION_NAME]                         \
 \n    mutable[SECTION_NAME]
+
+#define SECTION_MAPPINGS_WITH_PADDING(SECTION_NAME) \
+\n  SECTION_MAPPINGS(SECTION_NAME) \
+\n  APP_BUILD_MINIMIZE_BINARY_CHANGES_PADDING()

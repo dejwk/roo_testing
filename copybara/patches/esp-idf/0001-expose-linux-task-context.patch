@@ -12,7 +12,7 @@ index bff384a..21c7720 100644
  #include "esp_attr.h"
  #include "esp_task.h"
 -#include "spinlock.h"
-+#include "../spinlock.h"
++#include "linux/spinlock.h"
  
  #ifdef __cplusplus
  extern "C" {

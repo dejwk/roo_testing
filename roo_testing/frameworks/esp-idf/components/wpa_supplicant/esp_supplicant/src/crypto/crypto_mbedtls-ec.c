@@ -66,7 +66,13 @@ static int crypto_ec_point_mul_ecc_hw(const mbedtls_ecp_group *grp,
     ecc_point_t p_hw = { 0 };
     ecc_point_t r_hw = { 0 };
     unsigned char scalar_le[MAX_SIZE] = { 0 };
-    size_t curve_len = grp->pbits / 8;
+    size_t curve_len;
+
+    if (!grp || !p || !k || !res) {
+        return MBEDTLS_ERR_ECP_BAD_INPUT_DATA;
+    }
+
+    curve_len = grp->pbits / 8;
 
     if (!crypto_ec_point_mul_curve_supported(grp)) {
         return MBEDTLS_ERR_ECP_FEATURE_UNAVAILABLE;
@@ -487,8 +493,8 @@ int crypto_ec_get_affine_coordinates(struct crypto_ec *e, struct crypto_ec_point
     int ret = -1;
     mbedtls_ecp_point *point = (mbedtls_ecp_point *)pt;
 
-    if (!mbedtls_ecp_is_zero(point)  && (mbedtls_mpi_cmp_int(&point->MBEDTLS_PRIVATE(Z), 1) == 0)) {
-        // Affine coordinates mean that z should be 1,
+    if (!mbedtls_ecp_is_zero(point)  && (mbedtls_mpi_cmp_int(&point->MBEDTLS_PRIVATE(Z), 1) != 0)) {
+        // For non-zero points, affine coordinates mean Z should be 1,
         wpa_printf(MSG_ERROR, "Z coordinate is neither 0 or 1");
         return -1;
     }
@@ -969,7 +975,11 @@ static int crypto_ec_point_mul_p256_window4_core(const mbedtls_ecp_group *grp,
     int ret = MBEDTLS_ERR_ECP_FEATURE_UNAVAILABLE;
     bool started = false;
 
-    if (!grp || grp->id != MBEDTLS_ECP_DP_SECP256R1 ||
+    if (!grp || !p || !k || !r) {
+        return MBEDTLS_ERR_ECP_BAD_INPUT_DATA;
+    }
+
+    if (grp->id != MBEDTLS_ECP_DP_SECP256R1 ||
             mbedtls_mpi_cmp_int(&p->MBEDTLS_PRIVATE(Z), 1) != 0) {
         return MBEDTLS_ERR_ECP_FEATURE_UNAVAILABLE;
     }
@@ -1166,6 +1176,10 @@ int crypto_ec_point_mul(struct crypto_ec *e, const struct crypto_ec_point *p,
                         struct crypto_ec_point *res)
 {
     int ret = MBEDTLS_ERR_ECP_BAD_INPUT_DATA;
+
+    if (!e || !p || !b || !res) {
+        return -1;
+    }
 
 #if CONFIG_MBEDTLS_HARDWARE_ECC
     ret = crypto_ec_point_mul_ecc_hw((mbedtls_ecp_group *)e,
@@ -1529,6 +1543,56 @@ static psa_ecc_family_t group_id_to_psa(mbedtls_ecp_group_id grp_id, size_t *bit
     }
 }
 
+static mbedtls_ecp_group_id psa_to_group_id(psa_ecc_family_t family, size_t bits)
+{
+    switch (family) {
+    case PSA_ECC_FAMILY_SECP_R1:
+        switch (bits) {
+        case 256:
+            return MBEDTLS_ECP_DP_SECP256R1;
+        case 384:
+            return MBEDTLS_ECP_DP_SECP384R1;
+        case 521:
+            return MBEDTLS_ECP_DP_SECP521R1;
+        default:
+            break;
+        }
+        break;
+    case PSA_ECC_FAMILY_BRAINPOOL_P_R1:
+        switch (bits) {
+        case 256:
+            return MBEDTLS_ECP_DP_BP256R1;
+        case 384:
+            return MBEDTLS_ECP_DP_BP384R1;
+        case 512:
+            return MBEDTLS_ECP_DP_BP512R1;
+        default:
+            break;
+        }
+        break;
+    case PSA_ECC_FAMILY_MONTGOMERY:
+        if (bits == 255) {
+            return MBEDTLS_ECP_DP_CURVE25519;
+        }
+        if (bits == 448) {
+            return MBEDTLS_ECP_DP_CURVE448;
+        }
+        break;
+    case PSA_ECC_FAMILY_SECP_K1:
+        switch (bits) {
+        case 256:
+            return MBEDTLS_ECP_DP_SECP256K1;
+        default:
+            break;
+        }
+        break;
+    default:
+        break;
+    }
+
+    return MBEDTLS_ECP_DP_NONE;
+}
+
 static size_t crypto_ecdh_output_size(const crypto_ec_key_wrapper_t *wrapper)
 {
     size_t key_bits = 0;
@@ -1544,46 +1608,6 @@ static size_t crypto_ecdh_output_size(const crypto_ec_key_wrapper_t *wrapper)
     }
 
     return PSA_BITS_TO_BYTES(key_bits);
-}
-
-/* Reverse mapping: PSA ECC family + bit size to mbedtls group ID */
-static mbedtls_ecp_group_id psa_to_group_id(psa_ecc_family_t family, size_t bits)
-{
-    switch (family) {
-    case PSA_ECC_FAMILY_SECP_R1:
-        if (bits == 256) {
-            return MBEDTLS_ECP_DP_SECP256R1;
-        } else if (bits == 384) {
-            return MBEDTLS_ECP_DP_SECP384R1;
-        } else if (bits == 521) {
-            return MBEDTLS_ECP_DP_SECP521R1;
-        }
-        break;
-    case PSA_ECC_FAMILY_BRAINPOOL_P_R1:
-        if (bits == 256) {
-            return MBEDTLS_ECP_DP_BP256R1;
-        } else if (bits == 384) {
-            return MBEDTLS_ECP_DP_BP384R1;
-        } else if (bits == 512) {
-            return MBEDTLS_ECP_DP_BP512R1;
-        }
-        break;
-    case PSA_ECC_FAMILY_MONTGOMERY:
-        if (bits == 255) {
-            return MBEDTLS_ECP_DP_CURVE25519;
-        } else if (bits == 448) {
-            return MBEDTLS_ECP_DP_CURVE448;
-        }
-        break;
-    case PSA_ECC_FAMILY_SECP_K1:
-        if (bits == 256) {
-            return MBEDTLS_ECP_DP_SECP256K1;
-        }
-        break;
-    default:
-        break;
-    }
-    return MBEDTLS_ECP_DP_NONE;
 }
 
 struct crypto_ec_key * crypto_ec_key_set_pub(const struct crypto_ec_group *group,
@@ -1628,8 +1652,9 @@ struct crypto_ec_key * crypto_ec_key_set_pub(const struct crypto_ec_group *group
          * uncompressed format (0x04 || X || Y).
          */
 
-        // Check if buffer has a format prefix (0x04, 0x02, or 0x03)
-        if (len > 0 && (buf[0] == 0x04 || buf[0] == 0x02 || buf[0] == 0x03)) {
+        size_t coord_len = PSA_BITS_TO_BYTES(bits);
+
+        if (len > 0 && len != 2 * coord_len && (buf[0] == 0x04 || buf[0] == 0x02 || buf[0] == 0x03)) {
             // Already has format prefix (0x04, 0x02, or 0x03)
             key_buf = os_calloc(1, len);
             if (!key_buf) {
@@ -1640,13 +1665,7 @@ struct crypto_ec_key * crypto_ec_key_set_pub(const struct crypto_ec_group *group
 
             os_memcpy(key_buf, buf, len);
             key_len = len;
-            // For uncompressed: key_bits = (len - 1) * 4
-            // For compressed: key_bits = (len - 1) * 8
-            if (buf[0] == 0x04) {
-                key_bits = (len - 1) * 4;
-            } else {
-                key_bits = (len - 1) * 8;
-            }
+            key_bits = bits;
         } else if ((len & 1) == 0) {
             // Raw X||Y format (even length, no prefix) - prepend 0x04
             key_buf = os_calloc(1, len + 1);
@@ -1659,8 +1678,7 @@ struct crypto_ec_key * crypto_ec_key_set_pub(const struct crypto_ec_group *group
             key_buf[0] = 0x04;
             os_memcpy(key_buf + 1, buf, len);
             key_len = len + 1;
-            // key_bits = len * 4 (since len = 2 * coordinate_size)
-            key_bits = len * 4;
+            key_bits = bits;
         } else {
             // Odd length without format prefix - invalid format
             wpa_printf(MSG_ERROR, "Invalid public key format: odd length without prefix");
@@ -1677,11 +1695,16 @@ struct crypto_ec_key * crypto_ec_key_set_pub(const struct crypto_ec_group *group
         }
         os_memcpy(key_buf, buf, len);
         key_len = len;
-        key_bits = len * 8;
+        key_bits = bits;
     }
 
-    psa_set_key_usage_flags(&key_attributes, PSA_KEY_USAGE_VERIFY_HASH | PSA_KEY_USAGE_SIGN_HASH | PSA_KEY_USAGE_EXPORT | PSA_KEY_USAGE_DERIVE);
-    psa_set_key_algorithm(&key_attributes, PSA_ALG_ECDSA(PSA_ALG_SHA_256));
+    if (ecc_family == PSA_ECC_FAMILY_MONTGOMERY) {
+        psa_set_key_usage_flags(&key_attributes, PSA_KEY_USAGE_EXPORT | PSA_KEY_USAGE_DERIVE);
+        psa_set_key_algorithm(&key_attributes, PSA_ALG_ECDH);
+    } else {
+        psa_set_key_usage_flags(&key_attributes, PSA_KEY_USAGE_VERIFY_HASH | PSA_KEY_USAGE_SIGN_HASH | PSA_KEY_USAGE_EXPORT | PSA_KEY_USAGE_DERIVE);
+        psa_set_key_algorithm(&key_attributes, PSA_ALG_ECDSA(PSA_ALG_SHA_256));
+    }
     psa_set_key_type(&key_attributes, PSA_KEY_TYPE_ECC_PUBLIC_KEY(ecc_family));
     psa_set_key_bits(&key_attributes, key_bits);
 
@@ -2366,8 +2389,7 @@ int crypto_ecdsa_get_sign(unsigned char *hash,
         return -1;
     }
 
-    size_t key_size = hash_len / 2;
-    unsigned char signature[128];  // Max for P-521
+    unsigned char signature[PSA_SIGNATURE_MAX_SIZE];
     size_t signature_length = 0;
 
     psa_status_t status = psa_sign_hash(wrapper->key_id, PSA_ALG_DETERMINISTIC_ECDSA(PSA_ALG_SHA_256), hash, hash_len, signature, sizeof(signature), &signature_length);
@@ -2375,6 +2397,13 @@ int crypto_ecdsa_get_sign(unsigned char *hash,
         wpa_printf(MSG_ERROR, "psa_sign_hash failed with %d", (int) status);
         return -1;
     }
+
+    if (signature_length == 0 || (signature_length % 2) != 0) {
+        wpa_printf(MSG_ERROR, "Invalid signature length: %zu", signature_length);
+        return -1;
+    }
+
+    size_t key_size = signature_length / 2;
 
     // Extract r component
     int ret = mbedtls_mpi_read_binary((mbedtls_mpi *)r, signature, key_size);
@@ -2399,6 +2428,9 @@ int crypto_ec_key_verify_signature_r_s(struct crypto_ec_key *csign,
                                        const u8 *s, size_t s_len)
 {
     crypto_ec_key_wrapper_t *wrapper = (crypto_ec_key_wrapper_t *)csign;
+    psa_key_attributes_t key_attributes = PSA_KEY_ATTRIBUTES_INIT;
+    psa_algorithm_t policy_alg;
+    psa_algorithm_t verify_alg;
     if (!wrapper) {
         return -1;
     }
@@ -2411,7 +2443,70 @@ int crypto_ec_key_verify_signature_r_s(struct crypto_ec_key *csign,
     os_memcpy(sig, r, r_len);
     os_memcpy(sig + r_len, s, s_len);
 
-    psa_status_t status = psa_verify_hash(wrapper->key_id, PSA_ALG_DETERMINISTIC_ECDSA(PSA_ALG_SHA_256), hash, hlen, sig, r_len + s_len);
+    if (psa_get_key_attributes(wrapper->key_id, &key_attributes) != PSA_SUCCESS) {
+        psa_reset_key_attributes(&key_attributes);
+        wpa_printf(MSG_ERROR, "psa_get_key_attributes failed for verify key");
+        os_free(sig);
+        return -1;
+    }
+    policy_alg = psa_get_key_algorithm(&key_attributes);
+    psa_reset_key_attributes(&key_attributes);
+
+    if (policy_alg == PSA_ALG_ECDSA_ANY) {
+        verify_alg = PSA_ALG_ECDSA_ANY;
+    } else {
+        psa_algorithm_t verify_hash_alg;
+        psa_algorithm_t policy_hash_alg;
+        bool policy_deterministic;
+
+        switch (hlen) {
+        case 20:
+            verify_hash_alg = PSA_ALG_SHA_1;
+            break;
+        case 28:
+            verify_hash_alg = PSA_ALG_SHA_224;
+            break;
+        case 32:
+            verify_hash_alg = PSA_ALG_SHA_256;
+            break;
+        case 48:
+            verify_hash_alg = PSA_ALG_SHA_384;
+            break;
+        case 64:
+            verify_hash_alg = PSA_ALG_SHA_512;
+            break;
+        default:
+            wpa_printf(MSG_ERROR, "Unsupported ECDSA hash length: %d", hlen);
+            os_free(sig);
+            return -1;
+        }
+
+        if (!PSA_ALG_IS_RANDOMIZED_ECDSA(policy_alg) &&
+                !PSA_ALG_IS_DETERMINISTIC_ECDSA(policy_alg)) {
+            wpa_printf(MSG_ERROR, "Unsupported ECDSA verify policy alg: 0x%x",
+                       (unsigned int) policy_alg);
+            os_free(sig);
+            return -1;
+        }
+
+        policy_hash_alg = PSA_ALG_SIGN_GET_HASH(policy_alg);
+        if (policy_hash_alg != 0 && policy_hash_alg != PSA_ALG_ANY_HASH &&
+                policy_hash_alg != verify_hash_alg) {
+            wpa_printf(MSG_ERROR, "ECDSA hash mismatch policy=0x%x verify=0x%x",
+                       (unsigned int) policy_hash_alg, (unsigned int) verify_hash_alg);
+            os_free(sig);
+            return -1;
+        }
+
+        policy_deterministic = PSA_ALG_IS_DETERMINISTIC_ECDSA(policy_alg);
+        verify_alg = policy_deterministic ?
+                     PSA_ALG_DETERMINISTIC_ECDSA(verify_hash_alg) :
+                     PSA_ALG_ECDSA(verify_hash_alg);
+    }
+
+    psa_status_t status = psa_verify_hash(wrapper->key_id,
+                                          verify_alg,
+                                          hash, hlen, sig, r_len + s_len);
     if (status != PSA_SUCCESS) {
         wpa_printf(MSG_ERROR, "psa_verify_hash failed with %d", (int) status);
         os_free(sig);
@@ -2518,6 +2613,7 @@ struct crypto_ec_key *crypto_ec_parse_subpub_key(const unsigned char *p, size_t 
     // Configure attributes for import
     psa_set_key_usage_flags(&attributes,
                             PSA_KEY_USAGE_VERIFY_HASH | PSA_KEY_USAGE_VERIFY_MESSAGE | PSA_KEY_USAGE_EXPORT);
+    /* C-sign public keys: ECDSA-SHA256 policy for DPP signature verify */
     psa_set_key_algorithm(&attributes, PSA_ALG_ECDSA(PSA_ALG_SHA_256));
 
     // Import directly from PK context into PSA
@@ -3036,6 +3132,100 @@ struct wpabuf * crypto_ecdh_set_peerkey(struct crypto_ecdh *ecdh, int inc_y,
     return sh_secret;
 }
 
+mbedtls_ecp_group_id ecc_group_from_psa(psa_ecc_family_t family,
+                                        size_t bits)
+{
+    switch (family) {
+    case PSA_ECC_FAMILY_SECP_R1:
+        switch (bits) {
+#ifdef MBEDTLS_ECP_DP_SECP192R1_ENABLED
+        case 192:
+            return MBEDTLS_ECP_DP_SECP192R1;
+#endif
+        case 256:
+            return MBEDTLS_ECP_DP_SECP256R1;
+        case 384:
+            return MBEDTLS_ECP_DP_SECP384R1;
+        case 521:
+            return MBEDTLS_ECP_DP_SECP521R1;
+        }
+        break;
+
+    case PSA_ECC_FAMILY_BRAINPOOL_P_R1:
+        switch (bits) {
+        case 256:
+            return MBEDTLS_ECP_DP_BP256R1;
+        case 384:
+            return MBEDTLS_ECP_DP_BP384R1;
+        case 512:
+            return MBEDTLS_ECP_DP_BP512R1;
+        }
+        break;
+
+    case PSA_ECC_FAMILY_MONTGOMERY:
+        switch (bits) {
+        case 255:
+            return MBEDTLS_ECP_DP_CURVE25519;
+        case 448:
+            return MBEDTLS_ECP_DP_CURVE448;
+        }
+        break;
+
+    case PSA_ECC_FAMILY_SECP_K1:
+        switch (bits) {
+#ifdef MBEDTLS_ECP_DP_SECP192K1_ENABLED
+        case 192:
+            return MBEDTLS_ECP_DP_SECP192K1;
+#endif
+        case 256:
+            return MBEDTLS_ECP_DP_SECP256K1;
+        }
+        break;
+    }
+
+    return MBEDTLS_ECP_DP_NONE;
+}
+
+size_t crypto_ecdh_prime_len(struct crypto_ecdh *ecdh)
+{
+    mbedtls_ecp_group e;
+    mbedtls_ecp_group_id grp_id;
+    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+    psa_ecc_family_t curve;
+    size_t bits;
+    size_t prime_len = 0;
+    int ret;
+
+    if (!ecdh) {
+        return 0;
+    }
+
+    psa_key_id_t key_id = *(psa_key_id_t *)ecdh;
+    psa_status_t status = psa_get_key_attributes(key_id, &attributes);
+    if (status != PSA_SUCCESS) {
+        psa_reset_key_attributes(&attributes);
+        return 0;
+    }
+
+    curve = PSA_KEY_TYPE_ECC_GET_FAMILY(psa_get_key_type(&attributes));
+    bits = psa_get_key_bits(&attributes);
+    psa_reset_key_attributes(&attributes);
+
+    grp_id = ecc_group_from_psa(curve, bits);
+    if (grp_id == MBEDTLS_ECP_DP_NONE) {
+        return 0;
+    }
+
+    mbedtls_ecp_group_init(&e);
+    ret = mbedtls_ecp_group_load(&e, grp_id);
+    if (ret == 0) {
+        prime_len = mbedtls_mpi_size(&e.P);
+    }
+    mbedtls_ecp_group_free(&e);
+
+    return prime_len;
+}
+
 struct crypto_ec_key *crypto_ec_key_parse_pub(const u8 *der, size_t der_len)
 {
     int ret;
@@ -3159,21 +3349,53 @@ int crypto_ec_key_verify_signature(struct crypto_ec_key *key, const u8 *data,
     }
 
     size_t key_bits = psa_get_key_bits(&key_attributes);
+    psa_algorithm_t policy_alg = psa_get_key_algorithm(&key_attributes);
     psa_reset_key_attributes(&key_attributes);
 
-    /* Determine hash algorithm from data length */
+    /* Determine hash algorithm from data length and enforce key policy. */
     psa_algorithm_t verify_alg;
-    if (len == 32) {
-        verify_alg = PSA_ALG_DETERMINISTIC_ECDSA(PSA_ALG_SHA_256);
-    } else if (len == 48) {
-        verify_alg = PSA_ALG_DETERMINISTIC_ECDSA(PSA_ALG_SHA_384);
-    } else if (len == 64) {
-        verify_alg = PSA_ALG_DETERMINISTIC_ECDSA(PSA_ALG_SHA_512);
-    } else if (len == 20) {
-        verify_alg = PSA_ALG_DETERMINISTIC_ECDSA(PSA_ALG_SHA_1);
+
+    if (policy_alg == PSA_ALG_ECDSA_ANY) {
+        verify_alg = PSA_ALG_ECDSA_ANY;
     } else {
-        wpa_printf(MSG_ERROR, "crypto_ec_key_verify_signature: Unsupported hash length %d", (int)len);
-        return -1;
+        psa_algorithm_t verify_hash_alg;
+        psa_algorithm_t policy_hash_alg;
+        bool policy_deterministic;
+
+        if (len == 32) {
+            verify_hash_alg = PSA_ALG_SHA_256;
+        } else if (len == 28) {
+            verify_hash_alg = PSA_ALG_SHA_224;
+        } else if (len == 48) {
+            verify_hash_alg = PSA_ALG_SHA_384;
+        } else if (len == 64) {
+            verify_hash_alg = PSA_ALG_SHA_512;
+        } else if (len == 20) {
+            verify_hash_alg = PSA_ALG_SHA_1;
+        } else {
+            wpa_printf(MSG_ERROR, "crypto_ec_key_verify_signature: Unsupported hash length %d", (int)len);
+            return -1;
+        }
+
+        if (!PSA_ALG_IS_RANDOMIZED_ECDSA(policy_alg) &&
+                !PSA_ALG_IS_DETERMINISTIC_ECDSA(policy_alg)) {
+            wpa_printf(MSG_ERROR, "crypto_ec_key_verify_signature: Unsupported policy alg 0x%x",
+                       (unsigned int)policy_alg);
+            return -1;
+        }
+
+        policy_hash_alg = PSA_ALG_SIGN_GET_HASH(policy_alg);
+        if (policy_hash_alg != 0 && policy_hash_alg != PSA_ALG_ANY_HASH &&
+                policy_hash_alg != verify_hash_alg) {
+            wpa_printf(MSG_ERROR, "crypto_ec_key_verify_signature: hash mismatch policy=0x%x verify=0x%x",
+                       (unsigned int)policy_hash_alg, (unsigned int)verify_hash_alg);
+            return -1;
+        }
+
+        policy_deterministic = PSA_ALG_IS_DETERMINISTIC_ECDSA(policy_alg);
+        verify_alg = policy_deterministic ?
+                     PSA_ALG_DETERMINISTIC_ECDSA(verify_hash_alg) :
+                     PSA_ALG_ECDSA(verify_hash_alg);
     }
 
     /* Convert DER-encoded signature to raw format (r||s) for PSA */

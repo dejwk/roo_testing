@@ -85,6 +85,11 @@ FORCE_INLINE_ATTR uint32_t rtc_cntl_ll_get_wakeup_cause(void)
     return REG_GET_FIELD(RTC_CNTL_WAKEUP_STATE_REG, RTC_CNTL_WAKEUP_CAUSE);
 }
 
+FORCE_INLINE_ATTR uint32_t rtc_cntl_ll_get_wakeup_enable(void)
+{
+    return REG_GET_FIELD(RTC_CNTL_WAKEUP_STATE_REG, RTC_CNTL_WAKEUP_ENA);
+}
+
 #ifdef __cplusplus
 }
 #endif

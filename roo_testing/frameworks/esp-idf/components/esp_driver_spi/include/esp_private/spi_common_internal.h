@@ -10,10 +10,10 @@
 
 #include <esp_intr_alloc.h>
 #include "esp_pm.h"
+#include "soc/soc.h"   //for SOC_NON_CACHEABLE_OFFSET_SRAM
 #include "driver/spi_common.h"
 #include "hal/spi_types.h"
 #include "hal/dma_types.h"
-#include "soc/ext_mem_defs.h"   //for SOC_NON_CACHEABLE_OFFSET
 #include "esp_private/spi_dma.h"
 #include "esp_private/gdma.h"
 #include "esp_private/spi_share_hw_ctrl.h"
@@ -22,6 +22,8 @@
 extern "C"
 {
 #endif
+
+#define SPI_ALIGN_UP(num, align)         (((num) + ((align) - 1)) & ~((align) - 1))
 
 //NOTE!! If both A and B are not defined, '#if (A==B)' is true, because GCC use 0 stand for undefined symbol
 #if SOC_GPSPI_SUPPORTED && defined(SOC_GDMA_BUS_AXI) && (SOC_GDMA_TRIG_PERIPH_SPI2_BUS == SOC_GDMA_BUS_AXI)
@@ -32,7 +34,7 @@ typedef dma_descriptor_align8_t spi_dma_desc_t;
 typedef dma_descriptor_align4_t spi_dma_desc_t;
 #endif
 
-#if SOC_NON_CACHEABLE_OFFSET
+#if SOC_NON_CACHEABLE_OFFSET_SRAM
 #include "hal/cache_ll.h"
 #define ADDR_DMA_2_CPU(addr)   ((typeof(addr))CACHE_LL_L2MEM_NON_CACHE_ADDR(addr))
 #define ADDR_CPU_2_DMA(addr)   ((typeof(addr))CACHE_LL_L2MEM_CACHE_ADDR(addr))
@@ -104,13 +106,15 @@ esp_err_t spicommon_bus_free(spi_host_device_t host_id);
  *
  * @param host_id                  SPI host ID
  * @param dma_chan                 DMA channel to be used
+ * @param dma_burst_size           DMA data burst size in bytes. Set to 0 to use driver default (32). Only applied when chip supports configurable burst size.
  *
  * @return
  *        - ESP_OK:                On success
+ *        - ESP_ERR_INVALID_ARG:   Invalid dma_burst_size (not in chip-supported list)
  *        - ESP_ERR_NO_MEM:        No enough memory
  *        - ESP_ERR_NOT_FOUND:     There is no available DMA channel
  */
-esp_err_t spicommon_dma_chan_alloc(spi_host_device_t host_id, spi_dma_chan_t dma_chan);
+esp_err_t spicommon_dma_chan_alloc(spi_host_device_t host_id, spi_dma_chan_t dma_chan, uint32_t dma_burst_size);
 
 /**
  * @brief Alloc DMA descriptors for SPI

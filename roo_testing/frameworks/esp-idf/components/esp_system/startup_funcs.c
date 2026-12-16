@@ -13,13 +13,14 @@
 #include "esp_check.h"
 #include "esp_system.h"
 #include "esp_log.h"
-#include "esp_newlib.h"
 #include "esp_xt_wdt.h"
 #include "esp_cpu.h"
 #include "esp_private/startup_internal.h"
 #include "freertos/FreeRTOS.h"
 #include "soc/soc_caps.h"
+#if SOC_WDT_SUPPORTED || SOC_RTC_WDT_SUPPORTED
 #include "hal/wdt_hal.h"
+#endif
 #include "hal/uart_types.h"
 #include "hal/uart_ll.h"
 
@@ -64,7 +65,7 @@ ESP_SYSTEM_INIT_FN(init_show_cpu_freq, CORE, BIT(0), 10)
  * as it is a critical module for device functioning.
  */
 #if SOC_BOD_SUPPORTED && !CONFIG_SECURE_ENABLE_TEE
-ESP_SYSTEM_INIT_FN(init_brownout, CORE, BIT(0), 104)
+ESP_SYSTEM_INIT_FN(init_brownout, CORE, BIT(0), 105)
 {
     // [refactor-todo] leads to call chain rtc_is_register (driver) -> esp_intr_alloc (esp32/esp32s2) ->
     // malloc (esp_libc) -> heap_caps_malloc (heap), so heap must be at least initialized
@@ -88,12 +89,6 @@ ESP_SYSTEM_INIT_FN(init_brownout, CORE, BIT(0), 104)
     return ret;
 }
 #endif
-
-ESP_SYSTEM_INIT_FN(init_newlib_time, CORE, BIT(0), 105)
-{
-    esp_libc_time_init();
-    return ESP_OK;
-}
 
 #if CONFIG_ESP_XT_WDT
 ESP_SYSTEM_INIT_FN(init_xt_wdt, CORE, BIT(0), 170)
@@ -134,7 +129,7 @@ ESP_SYSTEM_INIT_FN(init_bootloader_offset, SECONDARY, BIT(0), 205)
 }
 #endif // SOC_RECOVERY_BOOTLOADER_SUPPORTED
 
-#ifndef CONFIG_BOOTLOADER_WDT_DISABLE_IN_USER_CODE
+#if SOC_RTC_WDT_SUPPORTED && !defined(CONFIG_BOOTLOADER_WDT_DISABLE_IN_USER_CODE)
 ESP_SYSTEM_INIT_FN(init_disable_rtc_wdt, SECONDARY, BIT(0), 999)
 {
     wdt_hal_context_t rtc_wdt_ctx = RWDT_HAL_CONTEXT_DEFAULT();
@@ -143,4 +138,4 @@ ESP_SYSTEM_INIT_FN(init_disable_rtc_wdt, SECONDARY, BIT(0), 999)
     wdt_hal_write_protect_enable(&rtc_wdt_ctx);
     return ESP_OK;
 }
-#endif // CONFIG_BOOTLOADER_WDT_DISABLE_IN_USER_CODE
+#endif // SOC_RTC_WDT_SUPPORTED && !CONFIG_BOOTLOADER_WDT_DISABLE_IN_USER_CODE

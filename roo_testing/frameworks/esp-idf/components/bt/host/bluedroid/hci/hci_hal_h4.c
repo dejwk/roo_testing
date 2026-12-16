@@ -34,6 +34,7 @@
 #include "esp_bt.h"
 #endif
 #include "esp_bluedroid_hci.h"
+#include "bt_common.h"
 
 #if (C2H_FLOW_CONTROL_INCLUDED == TRUE)
 #include "l2c_int.h"
@@ -187,6 +188,7 @@ static bool hal_open(const hci_hal_callbacks_t *upper_callbacks, void *task_thre
 
     //register vhci host cb
     if (hci_host_register_callback(&hci_host_cb) != ESP_OK) {
+        hci_hal_env_deinit();  // Clean up allocated resources on failure
         return false;
     }
 
@@ -238,23 +240,6 @@ static uint16_t transmit_data(serial_data_type_t type,
 typedef void ble_host_rx_iso_data_fn(uint8_t *data, uint16_t len);
 
 static ble_host_rx_iso_data_fn *ble_host_iso_rx_cb = NULL;
-
-void ble_host_register_rx_iso_data_cb(void *cb)
-{
-    /* If the iso rx cb is already registered, we will give
-     * a warning log here, and the cb will still be updated.
-     */
-    if (ble_host_iso_rx_cb) {
-        HCI_TRACE_WARNING("iso rx cb %p already registered\n", ble_host_iso_rx_cb);
-    }
-
-    ble_host_iso_rx_cb = cb;
-}
-
-void ble_hci_register_rx_iso_data_cb(void *cb)
-{
-    ble_host_register_rx_iso_data_cb(cb);
-}
 
 #endif // #if (BLE_FEAT_ISO_EN == TRUE)
 
@@ -308,8 +293,14 @@ static void hci_packet_complete(BT_HDR *packet){
     uint16_t num_packets = 1;
     uint8_t *stream = packet->data + packet->offset;
 
+    if (packet->len < 1) {
+        return;
+    }
     STREAM_TO_UINT8(type, stream);
     if (type == DATA_TYPE_ACL/* || type == DATA_TYPE_SCO*/) {
+        if (packet->len < 3) {
+            return;
+        }
         STREAM_TO_UINT16(handle, stream);
         handle = handle & HCI_DATA_HANDLE_MASK;
         btsnd_hcic_host_num_xmitted_pkts(1, &handle, &num_packets);
@@ -479,6 +470,10 @@ static void hci_hal_h4_hdl_rx_packet(BT_HDR *packet)
     hci_packet_complete(packet);
 #endif ///C2H_FLOW_CONTROL_INCLUDED == TRUE
 
+    if (packet->len < 1) {
+        osi_free(packet);
+        return;
+    }
     STREAM_TO_UINT8(type, stream);
     packet->offset++;
     packet->len--;
@@ -601,14 +596,20 @@ void bt_record_hci_data(uint8_t *data, uint16_t len)
 #endif // (BLE_50_FEATURE_SUPPORT == TRUE)
     )) {
         bt_hci_log_record_hci_adv(HCI_LOG_DATA_TYPE_ADV, &data[2], len - 2);
+#if BT_HCI_INSIGHTS_INCLUDED
+        bt_hci_log_record_insights(HCI_LOG_DATA_TYPE_ADV, &data[2], len - 2);
+#endif
     } else {
         uint8_t data_type;
-        if (data[0] == HCI_LOG_DATA_TYPE_ISO_DATA) {
+        if (data[0] == DATA_TYPE_ISO) {
             data_type = HCI_LOG_DATA_TYPE_ISO_DATA;
         } else {
             data_type = ((data[0] == 2) ? HCI_LOG_DATA_TYPE_C2H_ACL : data[0]);
         }
         bt_hci_log_record_hci_data(data_type, &data[1], len - 1);
+#if BT_HCI_INSIGHTS_INCLUDED
+        bt_hci_log_record_insights(data_type, &data[1], len - 1);
+#endif
     }
 #endif // (BT_HCI_LOG_INCLUDED == TRUE)
 }

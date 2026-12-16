@@ -22,8 +22,7 @@
 extern "C" {
 #endif
 
-#if SOC_HAS(ETM)
-#if SOC_HAS(PAU)
+#if SOC_HAS(PAU) && SOC_ETM_SUPPORT_SLEEP_RETENTION
 
 typedef struct {
     periph_retention_module_t module;                  // ID of the ETM as a retention module
@@ -34,7 +33,6 @@ typedef struct {
 extern const soc_etm_retention_desc_t soc_etm_retention_info[ETM_LL_GET(INST_NUM)];
 
 #endif // SOC_HAS(PAU)
-#endif // SOC_HAS(ETM)
 
 #ifdef __cplusplus
 }

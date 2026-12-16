@@ -9,18 +9,6 @@
 #include "soc/rtc.h"
 #include "driver/gpio.h"
 
-#if SOC_PERIPH_CLK_CTRL_SHARED
-#define RMT_CLOCK_SRC_ATOMIC() PERIPH_RCC_ATOMIC()
-#else
-#define RMT_CLOCK_SRC_ATOMIC()
-#endif
-
-#if !SOC_RCC_IS_INDEPENDENT
-#define RMT_RCC_ATOMIC() PERIPH_RCC_ATOMIC()
-#else
-#define RMT_RCC_ATOMIC()
-#endif
-
 typedef struct rmt_platform_t {
     _lock_t mutex;                              // platform level mutex lock
     rmt_group_t *groups[RMT_LL_GET(INST_NUM)];  // array of RMT group instances
@@ -51,15 +39,13 @@ rmt_group_t *rmt_acquire_group_handle(int group_id)
             group->occupy_mask = UINT32_MAX & ~((1 << RMT_LL_GET(CHANS_PER_INST)) - 1);
             // group clock won't be configured at this stage, it will be set when allocate the first channel
             group->clk_src = 0;
-            // group interrupt priority is shared between all channels, it will be set when allocate the first channel
-            group->intr_priority = RMT_GROUP_INTR_PRIORITY_UNINITIALIZED;
             // enable the bus clock for the RMT peripheral
-            RMT_RCC_ATOMIC() {
+            PERIPH_RCC_ATOMIC() {
                 rmt_ll_enable_bus_clock(group_id, true);
                 rmt_ll_reset_register(group_id);
             }
 #if RMT_USE_RETENTION_LINK
-            sleep_retention_module_t module = rmt_reg_retention_info[group_id].module;
+            sleep_retention_module_t module = rmt_retention_infos[group_id].module;
             sleep_retention_module_init_param_t init_param = {
                 .cbs = {
                     .create = {
@@ -67,6 +53,7 @@ rmt_group_t *rmt_acquire_group_handle(int group_id)
                         .arg = group,
                     },
                 },
+                .attribute = SLEEP_RETENTION_MODULE_ATTR_ATTACH,
                 .depends = RETENTION_MODULE_BITMAP_INIT(CLOCK_SYSTEM)
             };
             if (sleep_retention_module_init(module, &init_param) != ESP_OK) {
@@ -104,13 +91,13 @@ void rmt_release_group_handle(rmt_group_t *group)
         do_deinitialize = true;
         s_platform.groups[group_id] = NULL;
         // disable core clock
-        RMT_CLOCK_SRC_ATOMIC() {
+        PERIPH_RCC_ATOMIC() {
             rmt_ll_enable_group_clock(hal->regs, false);
         }
         // hal layer deinitialize
         rmt_hal_deinit(hal);
         // disable bus clock
-        RMT_RCC_ATOMIC() {
+        PERIPH_RCC_ATOMIC() {
             rmt_ll_enable_bus_clock(group_id, false);
         }
     }
@@ -118,7 +105,8 @@ void rmt_release_group_handle(rmt_group_t *group)
 
     if (do_deinitialize) {
 #if RMT_USE_RETENTION_LINK
-        sleep_retention_module_t module = rmt_reg_retention_info[group_id].module;
+        sleep_retention_module_t module = rmt_retention_infos[group_id].module;
+        sleep_retention_module_detach(module);
         if (sleep_retention_is_module_created(module)) {
             sleep_retention_module_free(module);
         }
@@ -169,7 +157,7 @@ static esp_err_t rmt_set_group_prescale(rmt_channel_t *chan, uint32_t expect_res
     portENTER_CRITICAL(&group->spinlock);
     if (group->resolution_hz == 0) {
         group->resolution_hz = group_resolution_hz;
-        RMT_CLOCK_SRC_ATOMIC() {
+        PERIPH_RCC_ATOMIC() {
             rmt_ll_set_group_clock_src(group->hal.regs, chan->channel_id, group->clk_src, group_prescale, 1, 0);
             rmt_ll_enable_group_clock(group->hal.regs, true);
         }
@@ -209,8 +197,7 @@ esp_err_t rmt_select_periph_clock(rmt_channel_handle_t chan, rmt_clock_source_t 
     // note, even if the clock source is APB, we still use CPU_FREQ_MAX lock to ensure the stability of the RMT operation.
     esp_pm_lock_type_t pm_lock_type = chan->dma_chan ? ESP_PM_NO_LIGHT_SLEEP : ESP_PM_CPU_FREQ_MAX;
 
-    sprintf(chan->pm_lock_name, "rmt_%d_%d", group->group_id, chan->channel_id); // e.g. rmt_0_0
-    ret  = esp_pm_lock_create(pm_lock_type, 0, chan->pm_lock_name, &chan->pm_lock);
+    ret = esp_pm_lock_create(pm_lock_type, 0, soc_rmt_signals[group->group_id].module_name, &chan->pm_lock);
     ESP_RETURN_ON_ERROR(ret, TAG, "create pm lock failed");
 #endif // CONFIG_PM_ENABLE
 
@@ -221,7 +208,7 @@ esp_err_t rmt_select_periph_clock(rmt_channel_handle_t chan, rmt_clock_source_t 
     // get clock source frequency
     ESP_GOTO_ON_ERROR(esp_clk_tree_src_get_freq_hz((soc_module_clk_t)clk_src, ESP_CLK_TREE_SRC_FREQ_PRECISION_CACHED, &periph_src_clk_hz),
                       err, TAG, "get clock source frequency failed");
-    RMT_CLOCK_SRC_ATOMIC() {
+    PERIPH_RCC_ATOMIC() {
         rmt_ll_set_group_clock_src(group->hal.regs, chan->channel_id, clk_src, 1, 1, 0);
         rmt_ll_enable_group_clock(group->hal.regs, true);
     }
@@ -289,72 +276,30 @@ esp_err_t rmt_disable(rmt_channel_handle_t channel)
     return channel->disable(channel);
 }
 
-bool rmt_set_intr_priority_to_group(rmt_group_t *group, int intr_priority)
-{
-    bool priority_conflict = false;
-    portENTER_CRITICAL(&group->spinlock);
-    if (group->intr_priority == RMT_GROUP_INTR_PRIORITY_UNINITIALIZED) {
-        // intr_priority never allocated, accept user's value unconditionally
-        // intr_priority could only be set once here
-        group->intr_priority = intr_priority;
-    } else {
-        // group intr_priority already specified
-        // If interrupt priority specified before, it CANNOT BE CHANGED until `rmt_release_group_handle()` called
-        // So we have to check if the new priority specified conflicts with the old one
-        if (intr_priority) {
-            // User specified intr_priority, check if conflict or not
-            // Even though the `group->intr_priority` is 0, an intr_priority must have been specified automatically too,
-            // although we do not know it exactly now, so specifying the intr_priority again might also cause conflict.
-            // So no matter if `group->intr_priority` is 0 or not, we have to check.
-            // Value `0` of `group->intr_priority` means "unknown", NOT "unspecified"!
-            if (intr_priority != (group->intr_priority)) {
-                // intr_priority conflicts!
-                priority_conflict = true;
-            }
-        }
-        // else do nothing
-        // user did not specify intr_priority, then keep the old priority
-        // We'll use the `RMT_INTR_ALLOC_FLAG | RMT_ALLOW_INTR_PRIORITY_MASK`, which should always success
-    }
-    // The `group->intr_priority` will not change any longer, even though another task tries to modify it.
-    // So we could exit critical here safely.
-    portEXIT_CRITICAL(&group->spinlock);
-    return priority_conflict;
-}
-
-int rmt_isr_priority_to_flags(rmt_group_t *group)
-{
-    int isr_flags = 0;
-    if (group->intr_priority) {
-        // Use user-specified priority bit
-        isr_flags |= (1 << (group->intr_priority));
-    } else {
-        // Allow all LOWMED priority bits
-        isr_flags |= RMT_ALLOW_INTR_PRIORITY_MASK;
-    }
-    return isr_flags;
-}
-
 #if RMT_USE_RETENTION_LINK
 static esp_err_t rmt_create_sleep_retention_link_cb(void *arg)
 {
     rmt_group_t *group = (rmt_group_t *)arg;
     int group_id = group->group_id;
-    esp_err_t err = sleep_retention_entries_create(rmt_reg_retention_info[group_id].regdma_entry_array,
-                                                   rmt_reg_retention_info[group_id].array_size,
-                                                   REGDMA_LINK_PRI_RMT, rmt_reg_retention_info[group_id].module);
+    esp_err_t err = sleep_retention_entries_create(rmt_retention_infos[group_id].regdma_entry_array,
+                                                   rmt_retention_infos[group_id].array_size,
+                                                   REGDMA_LINK_PRI_RMT, rmt_retention_infos[group_id].module);
     return err;
 }
 
 void rmt_create_retention_module(rmt_group_t *group)
 {
     int group_id = group->group_id;
-    sleep_retention_module_t module = rmt_reg_retention_info[group_id].module;
+    sleep_retention_module_t module = rmt_retention_infos[group_id].module;
     _lock_acquire(&s_platform.mutex);
     if (sleep_retention_is_module_inited(module) && !sleep_retention_is_module_created(module)) {
         if (sleep_retention_module_allocate(module) != ESP_OK) {
             // even though the sleep retention module create failed, RMT driver should still work, so just warning here
             ESP_LOGW(TAG, "create retention link failed, power domain won't be turned off during sleep");
+        } else {
+            if (sleep_retention_module_attach(module) != ESP_OK) {
+                ESP_LOGW(TAG, "attach retention link failed, power domain won't be turned off during sleep");
+            }
         }
     }
     _lock_release(&s_platform.mutex);

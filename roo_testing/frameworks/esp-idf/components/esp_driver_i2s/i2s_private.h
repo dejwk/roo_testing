@@ -19,6 +19,7 @@
 #if SOC_LP_I2S_SUPPORTED
 #include "hal/lp_i2s_ll.h"
 #endif
+#include "hal/i2s_types.h"
 #include "driver/i2s_types.h"
 #if CONFIG_IDF_TARGET_ESP32
 #include "esp_clock_output.h"
@@ -50,22 +51,15 @@ extern "C" {
 #endif //CONFIG_I2S_ISR_IRAM_SAFE
 #define I2S_DMA_ALLOC_CAPS      (MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA | MALLOC_CAP_8BIT)
 
-#if SOC_PERIPH_CLK_CTRL_SHARED
-#define I2S_CLOCK_SRC_ATOMIC() PERIPH_RCC_ATOMIC()
-#else
-#define I2S_CLOCK_SRC_ATOMIC()
-#endif
-
-#if !SOC_RCC_IS_INDEPENDENT
-#define I2S_RCC_ATOMIC() PERIPH_RCC_ATOMIC()
-#else
-#define I2S_RCC_ATOMIC()
-#endif
-
 #define I2S_USE_RETENTION_LINK  (SOC_HAS(PAU) && CONFIG_PM_POWER_DOWN_PERIPHERAL_IN_LIGHT_SLEEP)
 
 #define I2S_NULL_POINTER_CHECK(tag, p)          ESP_RETURN_ON_FALSE((p), ESP_ERR_INVALID_ARG, tag, "input parameter '"#p"' is NULL")
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
+
+/**
+ * @brief Whether this channel uses the DMA memory data path
+ */
+#define I2S_CHANNEL_USES_DMA(handle)   ((handle)->destination == I2S_DESTINATION_DMA)
 
 /**
  * @brief i2s channel state for checking if the operation in under right driver state
@@ -96,6 +90,9 @@ typedef struct {
     i2s_isr_callback_t on_send_q_ovf;       /**< Callback of sending queue overflowed event, only for tx channel
                                              *   The event data includes buffer size that has been overwritten
                                              */
+#if SOC_I2S_SUPPORTS_TX_FIFO_SYNC
+    i2s_tx_fifo_sync_callback_t on_tx_sync_evt;      /**< Callback when the TX sync difference count exceeds the manual threshold */
+#endif
 } i2s_event_callbacks_internal_t;
 
 /**
@@ -126,6 +123,38 @@ typedef struct {
     lldesc_t                **desc;         /*!< dma descriptor array */
     uint8_t                 **bufs;         /*!< dma buffer array */
 } i2s_dma_t;
+
+/**
+ * @brief Duplex candidate information extracted from channel configuration
+ * @note  Used by the generic duplex constitution function to check whether two channels can form duplex.
+ *        Two channels can share the BCLK/WS lines only when the BCLK/WS configurations are identical
+ *        and the per-frame bit count (sample_rate * total_frame_bits) is the same. The slot layout,
+ *        clock source, external clock frequency and MCLK configuration are allowed to differ as long
+ *        as the BCLK/WS frequency and frame timing match.
+ */
+typedef struct {
+    int ws_pin;                 /*!< WS GPIO pin number, -1 if unused */
+    int bclk_pin;               /*!< BCLK GPIO pin number, -1 if unused */
+    uint32_t sample_rate_hz;    /*!< Sample rate in Hz */
+    uint32_t total_frame_bits;  /*!< Total bits per frame: total_slot * slot_bit_width */
+    i2s_clock_src_t clk_src;    /*!< Clock source (informational, not compared) */
+    bool bclk_inv;              /*!< Whether the BCLK is inverted */
+    bool ws_inv;                /*!< Whether the WS is inverted */
+} i2s_duplex_candidate_t;
+
+/**
+ * @brief Try to constitute full-duplex between two channels on the same controller
+ * @note  The two channels can constitute full-duplex only when they share the same valid WS/BCK pins,
+ *        the same BCLK/WS invert flags, the same sample rate and the same total frame bits.
+ *        The slot layout, clock source, external clock frequency and MCLK configuration may differ
+ *        as long as the BCLK/WS frequency and frame timing match (e.g. STD 2ch/32bit can pair
+ *        with TDM 4ch/16bit).
+ *        If the conditions match, mark the controller as full-duplex. If both channels are master,
+ *        the later one is forced to slave.
+ * @param handle       Current channel being initialized
+ * @param candidate    Duplex configuration of the current channel
+ */
+void i2s_channel_try_to_constitute_duplex(i2s_chan_handle_t handle, const i2s_duplex_candidate_t *candidate);
 
 /**
  * @brief i2s controller level configurations
@@ -170,6 +199,7 @@ struct i2s_channel_obj_t {
     };
     uint32_t                active_slot;    /*!< Active slot number */
     uint32_t                total_slot;     /*!< Total slot number */
+    i2s_destination_t       destination;    /*!< Data path destination (DMA memory path vs Bluetooth controller where supported) */
     i2s_clock_src_t         clk_src;        /*!< Clock source */
     uint32_t                sclk_hz;        /*!< Source clock frequency */
     uint32_t                origin_mclk_hz; /*!< Original mclk frequency */
@@ -185,6 +215,13 @@ struct i2s_channel_obj_t {
     uint64_t                reserve_gpio_mask; /*!< The gpio mask that has been reserved by I2S */
     i2s_event_callbacks_internal_t   callbacks;      /*!< Callback functions */
     void                    *user_data;     /*!< User data for callback functions */
+#if SOC_I2S_SUPPORTS_TX_FIFO_SYNC
+    i2s_tx_fifo_sync_callback_t     on_tx_sync;        /*!< TX FIFO sync manual supplement threshold callback */
+    void                    *sync_user_data; /*!< User data for TX FIFO sync callback */
+    intr_handle_t           i2s_intr;       /*!< I2S peripheral interrupt handle */
+    bool                    tx_fifo_sync_configured; /*!< Whether TX FIFO sync has been configured */
+    bool                    tx_fifo_sync_enabled; /*!< Whether TX FIFO sync is enabled */
+#endif
     void (*start)(i2s_chan_handle_t);       /*!< start tx/rx channel */
     void (*stop)(i2s_chan_handle_t);        /*!< stop tx/rx channel */
 };
@@ -243,6 +280,18 @@ extern i2s_platform_t g_i2s;  /*!< Global i2s instance for driver internal use *
  *      - ESP_ERR_INVALID_ARG   Wrong port id or NULL pointer
  */
 esp_err_t i2s_init_dma_intr(i2s_chan_handle_t handle, int intr_flag);
+
+#if SOC_I2S_SUPPORTS_TX_FIFO_SYNC
+/**
+ * @brief Initialize I2S peripheral interrupt
+ *
+ * @param handle        I2S channel handle
+ * @return
+ *      - ESP_OK                Initialize interrupt success
+ *      - ESP_ERR_INVALID_ARG   Wrong port id or NULL pointer
+ */
+esp_err_t i2s_init_i2s_intr(i2s_chan_handle_t handle);
+#endif
 
 /**
  * @brief Free I2S DMA descriptor and DMA buffer

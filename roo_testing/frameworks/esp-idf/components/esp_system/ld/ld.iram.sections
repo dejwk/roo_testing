@@ -9,14 +9,14 @@
     /* Do not move this block! OpenOCD expects this to be at the beginning of IRAM. */
     KEEP(*(.ocd_stub.code));
     KEEP(*(.ocd_stub.tramp));
-    . = ALIGN(0x800);
+    . = ALIGN(0x1000);
     KEEP(*(.ocd_stub.data));
     KEEP(*(.ocd_stub.bss));
     KEEP(*(.ocd_stub.stack));
     KEEP(*(.ocd_stub.params));
     . = ALIGN(0x1000);
     KEEP(*(.ocd_stub.scratchmem));
-    ASSERT(ABSOLUTE(.) == _iram_start + 0x2000, "openocd stub memory must be ended at _iram_start + 0x2000");
+    ASSERT(ABSOLUTE(.) == _iram_start + 0x3000, "openocd stub memory must be ended at _iram_start + 0x3000");
 #endif
 
     /* Vectors go to start of IRAM */
@@ -37,7 +37,7 @@
     /* Code marked as running out of IRAM */
     _iram_text_start = ABSOLUTE(.);
 
-    SECTION_MAPPINGS(iram0_text)
+    SECTION_MAPPINGS_WITH_PADDING(iram0_text)
   } > iram_text_seg
 
   /* Marks the end of IRAM code segment */
@@ -69,7 +69,7 @@
   {
     ALIGNED_SYMBOL(16, _iram_bss_start)
 
-    SECTION_MAPPINGS(iram0_bss)
+    SECTION_MAPPINGS_WITH_PADDING(iram0_bss)
 
     _iram_bss_end = ABSOLUTE(.);
   } > iram_text_seg

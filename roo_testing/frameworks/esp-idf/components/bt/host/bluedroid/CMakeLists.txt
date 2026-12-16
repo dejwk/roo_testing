@@ -22,7 +22,8 @@ function(set_bluedroid_host_compile_flags)
                                     PROPERTIES COMPILE_FLAGS "${jump_table_opts}")
     endif()
 
-    if(CMAKE_C_COMPILER_ID MATCHES "GNU" AND CMAKE_C_COMPILER_VERSION VERSION_GREATER 15.0)
+    if((CMAKE_C_COMPILER_ID MATCHES "GNU" AND CMAKE_C_COMPILER_VERSION VERSION_GREATER 15.0) OR
+        CMAKE_C_COMPILER_ID MATCHES "Clang")
         set_source_files_properties("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/device/controller.c"
                                     PROPERTIES COMPILE_FLAGS "-Wno-unterminated-string-initialization")
     endif()
@@ -75,7 +76,7 @@ list(APPEND bluedroid_host_srcs
     "${CMAKE_CURRENT_LIST_DIR}/bta/av/bta_av_ci.c"
     "${CMAKE_CURRENT_LIST_DIR}/bta/av/bta_av_main.c"
     "${CMAKE_CURRENT_LIST_DIR}/bta/av/bta_av_sbc.c"
-    # "${CMAKE_CURRENT_LIST_DIR}/bta/av/bta_av_m24.c"
+    "${CMAKE_CURRENT_LIST_DIR}/bta/av/bta_av_m24.c"
     "${CMAKE_CURRENT_LIST_DIR}/bta/av/bta_av_ssm.c"
     "${CMAKE_CURRENT_LIST_DIR}/bta/dm/bta_dm_act.c"
     "${CMAKE_CURRENT_LIST_DIR}/bta/dm/bta_dm_api.c"
@@ -155,7 +156,7 @@ list(APPEND bluedroid_host_srcs
     "${CMAKE_CURRENT_LIST_DIR}/btc/profile/std/a2dp/btc_a2dp_control.c"
     "${CMAKE_CURRENT_LIST_DIR}/btc/profile/std/a2dp/btc_a2dp_sink.c"
     "${CMAKE_CURRENT_LIST_DIR}/btc/profile/std/a2dp/btc_a2dp_sink_ext_coedc.c"
-    # "${CMAKE_CURRENT_LIST_DIR}/btc/profile/std/a2dp/btc_a2dp_latm_raw.c"
+    "${CMAKE_CURRENT_LIST_DIR}/btc/profile/std/a2dp/btc_a2dp_latm_raw.c"
     "${CMAKE_CURRENT_LIST_DIR}/btc/profile/std/a2dp/btc_a2dp_source.c"
     "${CMAKE_CURRENT_LIST_DIR}/btc/profile/std/a2dp/btc_a2dp_source_ext_codec.c"
     "${CMAKE_CURRENT_LIST_DIR}/btc/profile/std/a2dp/btc_av.c"
@@ -192,7 +193,7 @@ list(APPEND bluedroid_host_srcs
     "${CMAKE_CURRENT_LIST_DIR}/main/bte_main.c"
     "${CMAKE_CURRENT_LIST_DIR}/stack/a2dp/a2d_api.c"
     "${CMAKE_CURRENT_LIST_DIR}/stack/a2dp/a2d_sbc.c"
-    # "${CMAKE_CURRENT_LIST_DIR}/stack/a2dp/a2d_m24.c"
+    "${CMAKE_CURRENT_LIST_DIR}/stack/a2dp/a2d_m24.c"
     "${CMAKE_CURRENT_LIST_DIR}/stack/avct/avct_api.c"
     "${CMAKE_CURRENT_LIST_DIR}/stack/avct/avct_ccb.c"
     "${CMAKE_CURRENT_LIST_DIR}/stack/avct/avct_l2c.c"
@@ -313,11 +314,37 @@ if(CONFIG_BT_BLE_FEAT_ISO_EN)
     )
 endif()
 
+if(CONFIG_BT_BLE_L2CAP_COC_ENABLED)
+    list(APPEND bluedroid_host_srcs
+        "${CMAKE_CURRENT_LIST_DIR}/stack/l2cap/l2c_ble_le_coc.c"
+        "${CMAKE_CURRENT_LIST_DIR}/btc/profile/std/ble_l2cap/btc_ble_l2cap.c"
+        "${CMAKE_CURRENT_LIST_DIR}/api/esp_ble_l2cap_api.c"
+    )
+endif()
+
+if(CONFIG_BT_BLE_L2CAP_ENHANCED_COC)
+    list(APPEND bluedroid_host_srcs
+        "${CMAKE_CURRENT_LIST_DIR}/stack/l2cap/l2c_ble_ecfc.c"
+    )
+endif()
+
+if(CONFIG_BT_BLE_EATT_ENABLE)
+    list(APPEND bluedroid_host_srcs
+        "${CMAKE_CURRENT_LIST_DIR}/stack/gatt/gatt_eatt.c"
+    )
+endif()
+
 if(CONFIG_BT_BLE_FEAT_CTE_EN)
     list(APPEND bluedroid_host_srcs
         "${CMAKE_CURRENT_LIST_DIR}/stack/btm/btm_ble_cte.c"
         "${CMAKE_CURRENT_LIST_DIR}/btc/profile/std/cte/btc_ble_cte.c"
         "${CMAKE_CURRENT_LIST_DIR}/api/esp_ble_cte_api.c"
+    )
+endif()
+
+if(CONFIG_BT_BLE_PERIPH_PSEUDO_ADDR_BOND)
+    list(APPEND bluedroid_host_srcs
+        "${CMAKE_CURRENT_LIST_DIR}/stack/btm/btm_ble_pseudo.c"
     )
 endif()
 

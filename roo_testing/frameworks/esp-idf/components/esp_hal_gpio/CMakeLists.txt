@@ -2,6 +2,7 @@ idf_build_get_property(target IDF_TARGET)
 
 set(srcs)
 set(includes "include")
+
 if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/${target}/include")
     list(APPEND includes "${target}/include")
 endif()

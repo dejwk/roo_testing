@@ -16,12 +16,14 @@ cc_library(
     name = "freertos_support_headers",
     hdrs = glob([
         "components/esp_common/include/**/*.h",
+        "components/esp_hw_support/include/linux/spinlock.h",
         "components/esp_system/include/**/*.h",
         "components/heap/include/**/*.h",
     ]),
     includes = [
         ".",
         "components/esp_common/include",
+        "components/esp_hw_support/include",
         "components/esp_system/include",
         "components/heap/include",
     ],

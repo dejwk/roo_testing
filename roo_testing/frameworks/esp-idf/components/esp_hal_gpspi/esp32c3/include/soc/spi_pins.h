@@ -1,5 +1,5 @@
 /*
- * SPDX-FileCopyrightText: 2020-2024 Espressif Systems (Shanghai) CO LTD
+ * SPDX-FileCopyrightText: 2020-2025 Espressif Systems (Shanghai) CO LTD
  *
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -16,7 +16,7 @@
 #define MSPI_IOMUX_PIN_NUM_MISO     17
 
 // GPSPI2 IOMUX PINs
-#define SPI2_FUNC_NUM               2
+#define SPI2_FUNC_NUM_QUAD          2
 #define SPI2_IOMUX_PIN_NUM_MISO     2
 #define SPI2_IOMUX_PIN_NUM_HD       4
 #define SPI2_IOMUX_PIN_NUM_WP       5

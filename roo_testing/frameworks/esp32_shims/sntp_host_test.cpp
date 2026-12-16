@@ -160,6 +160,20 @@ TEST_F(SntpTest, ConfigurationAndValidation) {
   EXPECT_EQ(ESP_ERR_INVALID_ARG, host::ConfigureServer(bad));
 }
 
+// Verifies a one-shot SNTP callback rearms itself even though IDF 6.1
+// reports it as active until the executing callback returns.
+TEST_F(SntpTest, PollsAgainAfterOneShotExpires) {
+  if (system_time_is_auto_sync_enabled()) GTEST_SKIP();
+  esp_sntp_set_sync_interval(15000);
+  esp_sntp_init();
+  system_time_delay_micros(5000);
+  WaitForCalls(1);
+  system_time_lag_ns(15000000000ULL);
+  ProcessSystemTimeAlarms();
+  WaitForCalls(2);
+  EXPECT_EQ(3, esp_sntp_getreachability(0));
+}
+
 // Verifies a true manual-time jump coalesces overdue polls instead of
 // replaying.
 TEST_F(SntpTest, CoalescesLagJump) {

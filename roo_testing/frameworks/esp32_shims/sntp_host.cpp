@@ -73,6 +73,16 @@ class ClaimedDelivery {
 
 void TimerWake(void*);
 
+// IDF 6.1 counts an executing callback as active even after its one-shot
+// alarm has been removed. Disarm directly and accept an already disarmed
+// timer. Waiting for the callback while holding ClientLock can deadlock.
+void DisarmLocked() {
+  if (client.timer == nullptr) return;
+  const esp_err_t result = esp_timer_stop(client.timer);
+  CHECK(result == ESP_OK || result == ESP_ERR_INVALID_STATE)
+      << esp_err_to_name(result);
+}
+
 /// Rearms the reusable timer at a checked future emulated deadline.
 void ScheduleLocked(int64_t delay_us) {
   const int64_t now = system_time_get_micros();
@@ -85,16 +95,13 @@ void ScheduleLocked(int64_t delay_us) {
                                           .skip_unhandled_events = true};
     CHECK_EQ(ESP_OK, esp_timer_create(&args, &client.timer));
   }
-  if (esp_timer_is_active(client.timer))
-    CHECK_EQ(ESP_OK, esp_timer_stop(client.timer));
+  DisarmLocked();
   CHECK_EQ(ESP_OK, esp_timer_start_once(client.timer, delay_us));
 }
 
 void StopLocked() {
   client.enabled = false;
-  if (client.timer != nullptr && esp_timer_is_active(client.timer)) {
-    CHECK_EQ(ESP_OK, esp_timer_stop(client.timer));
-  }
+  DisarmLocked();
 }
 
 /// Samples the selected server timeline without consulting device UTC.

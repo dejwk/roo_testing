@@ -1,10 +1,11 @@
-# Unreleased
+# roo_testing 3.0.0
 
-- Upgrade the ESP32 host profiles to Arduino-ESP32 4.0.0 and ESP-IDF 6.1.1. ESP32 platforms now derive `IDF_VER` from the bundled SDK header. Existing base profiles can keep their previous version setting. Use `--copt`, `--per_file_copt` or target `copts` for custom options since these platforms set `--conlyopt` and `--cxxopt`.
-- Raw LEDC writes and fades now use the full period for 100% duty. At 8 bits, use 256 for full duty. `analogWrite()` still maps 255 to full duty and ignores negative values.
-- Match the signed `analogReadMilliVolts()` and argument-free `getSupportedCpuFrequencyMhz()` signatures. Support Wi-Fi inactivity settings, console pin registration, SD_MMC capability queries and functional interrupt registration.
-- Fix a race that could report a failed Wi-Fi scan when the scan completed during a status check.
-- Keep SNTP polling when a one-shot timer expires and its callback schedules the next poll.
+- Upgrade ESP32 host profiles to Arduino-ESP32 4.0.0 and ESP-IDF 6.1.1. Bazel now derives `IDF_VER` from the bundled SDK header, and existing base profiles can keep their old version setting. Use `--copt`, `--per_file_copt`, or target `copts` for custom compiler flags because ESP32 platforms set `--conlyopt` and `--cxxopt`.
+- Match Arduino 4 PWM behavior. At 8-bit resolution, raw LEDC writes and fades use 256 for full duty. `analogWrite()` still maps 255 to full duty and now ignores negative values.
+- Match the signed `analogReadMilliVolts()` return type, the argument-free `getSupportedCpuFrequencyMhz()`, and the ESP-IDF partition mapping flags API.
+- Support console pin registration, SD_MMC capability queries, portable Bluetooth address and status types, and `std::string` overloads in `Preferences`. Functional GPIO and hardware timer interrupt registrations retain callbacks until replacement, detach, or timer destruction.
+- Support separate Wi-Fi inactivity settings for stations and access points. Fix a race that could falsely report failure when a scan completed during a status check.
+- Keep SNTP polling when an expired one-shot timer’s callback schedules the next poll.
 
 ---
 

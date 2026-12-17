@@ -2,6 +2,10 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <future>
+#include <memory>
+
 #include "roo_testing/microcontrollers/esp32/fake_esp32.h"
 #include "roo_testing/system/timer.h"
 #include "roo_testing/transducers/voltage/voltage.h"
@@ -12,6 +16,19 @@ namespace {
 // Auto-sync may advance while the host schedules this test. Use a long fade
 // and explicit virtual advances rather than a sub-millisecond timing window.
 constexpr uint64_t kFadeMicros = 10000000;
+
+// The auto-sync worker may already own delivery when the test pumps alarms.
+// A due alarm queued after the fade runs only once its callback has returned,
+// so the test can safely inspect the sink and destroy its local engine.
+bool DrainDueAlarms() {
+  auto marker = std::make_shared<std::promise<void>>();
+  std::future<void> delivered = marker->get_future();
+  ScheduleSystemTimeAlarm(system_time_get_micros(),
+                          [marker] { marker->set_value(); });
+  ProcessSystemTimeAlarms();
+  return delivered.wait_for(std::chrono::seconds(2)) ==
+         std::future_status::ready;
+}
 
 class LedcFadeEngineTest : public testing::Test {
  protected:
@@ -45,7 +62,7 @@ TEST_F(LedcFadeEngineTest, PublishesEnvelopeAndExactEndpoint) {
     EXPECT_EQ(4U, midpoint);
   }
   system_time_lag_ns(kFadeMicros * 500);
-  ProcessSystemTimeAlarms();
+  ASSERT_TRUE(DrainDueAlarms());
   EXPECT_EQ(8U, engine.snapshot(0).duty);
   EXPECT_TRUE(engine.snapshot(0).completion_pending);
   const auto completion = engine.TakeCompletion(0);
@@ -88,26 +105,51 @@ TEST_F(LedcFadeEngineTest, CancellationMaterializesAndSuppressesStaleAlarm) {
 // Verifies sinks see the endpoint before the completion mailbox is published.
 TEST_F(LedcFadeEngineTest, EndpointPublicationPrecedesCompletionMailbox) {
   LedcFadeEngine engine;
-  bool endpoint_saw_mailbox = true;
+  int endpoints = 0;
+  bool endpoint_saw_mailbox = false;
   roo_testing_transducers::SimpleVoltageSink sink =
       roo_testing_transducers::SimpleVoltageSink::WithSignalCallback(
           "ordering",
           [&](const roo_testing_transducers::VoltageSignal& signal) {
-            if (signal.kind() ==
-                    roo_testing_transducers::VoltageSignalKind::kSquare &&
-                signal.activeDutyAtUptimeMicros(system_time_get_micros()) ==
-                    0.5) {
-              endpoint_saw_mailbox = engine.snapshot(4).completion_pending;
-            }
+            const auto* square =
+                std::get_if<roo_testing_transducers::SquareVoltageSpec>(
+                    &signal.spec());
+            if (square == nullptr) return;
+            const auto* duty =
+                std::get_if<roo_testing_transducers::ConstantDuty>(
+                    &square->duty);
+            if (duty == nullptr) return;
+            ++endpoints;
+            EXPECT_DOUBLE_EQ(0.5, duty->duty);
+            endpoint_saw_mailbox |= engine.snapshot(4).completion_pending;
           });
   FakeEsp32().gpio.attachOutput(6, sink);
-  auto request = Request(4, 6, 10);
-  request.target_duty = 8;
-  ASSERT_TRUE(engine.Start(request));
-  system_time_lag_ns(10000);
-  ProcessSystemTimeAlarms();
+  ASSERT_TRUE(engine.Start(Request(4, 6, kFadeMicros)));
+  system_time_lag_ns(kFadeMicros * 1000);
+  ASSERT_TRUE(DrainDueAlarms());
+  FakeEsp32().gpio.detach(6);
+  EXPECT_EQ(1, endpoints);
   EXPECT_FALSE(endpoint_saw_mailbox);
   EXPECT_TRUE(engine.snapshot(4).completion_pending);
+}
+
+// Verifies an alarm that expires during the initial GPIO write leaves the
+// endpoint for the active delivery loop, without needing another LEDC call.
+TEST_F(LedcFadeEngineTest, DrainsDeadlineQueuedDuringInitialWrite) {
+  LedcFadeEngine engine;
+  int writes = 0;
+  auto sink = roo_testing_transducers::SimpleVoltageSink::WithSignalCallback(
+      "queued deadline", [&](const roo_testing_transducers::VoltageSignal&) {
+        if (++writes != 1) return;
+        system_time_lag_ns(kFadeMicros * 1000);
+        ASSERT_TRUE(DrainDueAlarms());
+        EXPECT_FALSE(engine.snapshot(6).completion_pending);
+      });
+  FakeEsp32().gpio.attachOutput(8, sink);
+  ASSERT_TRUE(engine.Start(Request(6, 8, kFadeMicros)));
+  FakeEsp32().gpio.detach(8);
+  EXPECT_EQ(2, writes);
+  EXPECT_TRUE(engine.snapshot(6).completion_pending);
 }
 
 // Verifies a sink cannot mutate the engine reentrantly during delivery.
@@ -124,6 +166,7 @@ TEST_F(LedcFadeEngineTest, RejectsMutationReenteredFromSinkDelivery) {
   EXPECT_TRUE(rejected);
   EXPECT_TRUE(engine.snapshot(5).gate_held);
   ASSERT_TRUE(engine.Cancel(5));
+  FakeEsp32().gpio.detach(7);
 }
 
 }  // namespace

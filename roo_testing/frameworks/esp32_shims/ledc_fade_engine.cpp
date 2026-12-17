@@ -80,19 +80,32 @@ struct LedcFadeEngine::Impl {
       explicit DeliveryContextGuard(Impl& impl) : impl_(impl) {}
 
       ~DeliveryContextGuard() {
-        roo_testing::SchedulerSafeHostLock lock(impl_.mutex);
-        impl_.draining = false;
+        if (owns_delivery_) {
+          roo_testing::SchedulerSafeHostLock lock(impl_.mutex);
+          releaseLocked();
+        }
         kLedcDeliveryActive = false;
       }
 
+      void releaseLocked() {
+        impl_.draining = false;
+        owns_delivery_ = false;
+      }
+
       Impl& impl_;
+      bool owns_delivery_ = true;
     } guard(*this);
 
     while (true) {
       Delivery item{};
       {
         roo_testing::SchedulerSafeHostLock lock(mutex);
-        if (!draining || delivery.empty()) return;
+        if (delivery.empty()) {
+          // A producer must either see an idle queue or have its work
+          // observed by this owner before it leaves the critical section.
+          guard.releaseLocked();
+          return;
+        }
         item = delivery.front();
         delivery.erase(delivery.begin());
         if (channels[item.channel].generation != item.generation) continue;
@@ -127,11 +140,9 @@ struct LedcFadeEngine::Impl {
         return;
       channel.duty = channel.request.target_duty;
       channel.state = State::kQueued;
-      delivery.push_back({signal(channel, true), channel.request.pin, false,
+      // The finalizing item publishes the endpoint before setting pending.
+      delivery.push_back({signal(channel, true), channel.request.pin, true,
                           index, generation});
-      delivery.push_back({VoltageSignal::Constant(0), channel.request.pin, true,
-                          index, generation});
-      delivery.back().signal = signal(channel, true);
       if (!draining) {
         draining = true;
         drain_now = true;

@@ -1,6 +1,4 @@
-# Build-wide profile dimensions. These constraints describe the target
-# configuration; compiler macros are supplied by the matching named bazelrc
-# profile so they reach every C and C++ action in that configuration.
+load("@roo_testing_idf_version//:version.bzl", "IDF_VER")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -62,8 +60,16 @@ constraint_value(
 
 # The emulator is host-native: @platforms//host:host supplies the detected
 # Linux CPU/OS constraints while these values describe the emulated software
-# environment and SoC. Do not add --copt flags here. Platform flags replace
-# other repeatable --copt values instead of composing with them.
+# environment and SoC. Preserve --copt and --per_file_copt from client profiles.
+# Language options follow --copt, so clear the old vendored IDF_VER before
+# defining the version of the active module, even with -Werror.
+_IDF_FLAGS = [
+    "--conlyopt=-UIDF_VER",
+    '--conlyopt=-DIDF_VER="%s"' % IDF_VER,
+    "--cxxopt=-UIDF_VER",
+    '--cxxopt=-DIDF_VER="%s"' % IDF_VER,
+]
+
 platform(
     name = "arduino_esp32",
     constraint_values = [
@@ -73,6 +79,7 @@ platform(
         ":freertos",
         ":roo_testing",
     ],
+    flags = _IDF_FLAGS,
     parents = ["@platforms//host:host"],
 )
 
@@ -85,6 +92,7 @@ platform(
         ":freertos",
         ":roo_testing",
     ],
+    flags = _IDF_FLAGS,
     parents = ["@platforms//host:host"],
 )
 
@@ -147,6 +155,7 @@ platform(
         ":freertos",
         ":roo_testing",
     ],
+    flags = _IDF_FLAGS,
     parents = ["@platforms//host:host"],
 )
 
@@ -159,6 +168,7 @@ platform(
         ":freertos",
         ":roo_testing",
     ],
+    flags = _IDF_FLAGS,
     parents = ["@platforms//host:host"],
 )
 
@@ -201,6 +211,7 @@ platform(
         ":freertos",
         ":roo_testing",
     ],
+    flags = _IDF_FLAGS,
     parents = ["@platforms//host:host"],
 )
 
@@ -213,6 +224,7 @@ platform(
         ":freertos",
         ":roo_testing",
     ],
+    flags = _IDF_FLAGS,
     parents = ["@platforms//host:host"],
 )
 

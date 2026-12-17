@@ -20,10 +20,18 @@ directly. The SoC and combined frontend settings also exist with `esp32s3`
 and `esp32c3` suffixes. `:is_esp_idf` is a capability test and matches both frontends; use
 `:is_idf` for an IDF-only choice.
 
-The platform deliberately has no `flags` attribute. Bazel replaces all prior
-values of a repeatable option such as `--copt` when that option comes from a
-platform, which would discard ASAN, warning, and user flags. The matching
-named bazelrc profiles own compiler identity and select these platforms.
+Each ESP32 platform supplies `IDF_VER` to C and C++ actions. The
+[repository rule](idf_version.bzl) reads the three numeric components from
+the bundled `esp_idf_version.h` when Bazel loads the platforms. The compiler
+receives `-UIDF_VER` followed by the current definition after any old
+`--copt=-DIDF_VER=...` from the root workspace. Pico and generic identity
+platforms do not set the macro.
+
+[Bazel platform flags](https://bazel.build/versions/9.2.0/reference/be/platforms-and-toolchains#platform.flags)
+replace earlier values of the same repeatable option. The ESP32 platforms
+use `--conlyopt` and `--cxxopt` for the version, leaving `--copt`,
+`--per_file_copt`, and sanitizer flags intact. Put language-specific
+options in target `copts` or use `--per_file_copt` with a source filter.
 
 A future SoC gets a new `constraint_value`, platform, and named compiler
 profile. It must also supply matching headers, Arduino variant/pins, shims, and

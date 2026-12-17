@@ -1,6 +1,7 @@
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 
 exports_files([
+    "components/esp_common/include/esp_idf_version.h",
     "components/esp_common/src/esp_err_to_name.c",
     "components/esp_ringbuf/ringbuf.c",
     "components/esp_timer/src/esp_timer.c",

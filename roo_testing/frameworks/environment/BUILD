@@ -30,7 +30,10 @@ profile_guard(
 
 cc_library(
     name = "esp_idf",
-    srcs = ["esp_idf_profile_contract.cc"],
+    srcs = [
+        "esp_idf_profile_contract.cc",
+        "//roo_testing/frameworks/esp-idf:components/esp_common/include/esp_idf_version.h",
+    ],
     copts = ["-Werror"],
     data = [":esp_idf_platform_guard"],
     visibility = ["//visibility:public"],

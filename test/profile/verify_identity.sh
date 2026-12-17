@@ -108,6 +108,14 @@ expect_failure "SoC name agrees with typed identity" \
   run_generic build //roo_testing/soc:identity \
   --copt=-UROO_TESTING_SOC '--copt=-DROO_TESTING_SOC="esp32c3"'
 
+# Verifies per-file options still apply after platform selection and the
+# contract catches a compile action that disagrees with the SDK header.
+expect_failure "reject a conflicting per-file IDF version" \
+  'IDF_VER does not match the imported ESP-IDF sources' \
+  run_bazel build --config=roo_testing_idf_esp32 \
+  //roo_testing/frameworks/environment:esp_idf \
+  '--per_file_copt=esp_idf_profile_contract.cc@-UIDF_VER,-DIDF_VER="v0.0.0"'
+
 for soc in esp32 esp32s3 esp32c3; do
   for frontend in arduino idf; do
     profile="--config=roo_testing_${frontend}_${soc}"
@@ -123,6 +131,10 @@ for soc in esp32 esp32s3 esp32c3; do
       "//test/profile:${environment_test}" "//test/profile:${select_test}" \
       //test/profile:runtime_selection_test //test:soc_profile_test \
       --test_output=errors
+    # Verifies old clients can keep their base fragment. Both unrelated
+    # languages must see the bundled version, including under -Werror.
+    run_bazel test "${profile}" '--copt=-DIDF_VER="v6.0.2"' \
+      "//test/profile:${environment_test}" --test_output=errors
     run_bazel build "${profile}" \
       "//roo_testing/frameworks/environment:${contract}" //roo_testing/soc:target
     expect_failure "${soc}/${frontend} rejects a bare-metal compiler identity" \

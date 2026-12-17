@@ -11,9 +11,8 @@ build:roo_testing_esp32c3_base --copt=-DROO_TESTING=1
 # Application runtime, independent of frontend and SoC.
 build:roo_testing_esp32c3_base --copt=-DROO_TESTING_RUNTIME_FREERTOS=1
 
-# ESP-IDF frontend and version.
+# ESP-IDF frontend. The selected roo_testing platform supplies IDF_VER.
 build:roo_testing_esp32c3_base --copt=-DESP_PLATFORM=1
-build:roo_testing_esp32c3_base --copt=-DIDF_VER=\"v6.1.1\"
 
 # Concrete ESP32 SoC and architecture.
 build:roo_testing_esp32c3_base --copt=-DCONFIG_IDF_FIRMWARE_CHIP_ID=0x0005

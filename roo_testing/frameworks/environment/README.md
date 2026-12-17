@@ -3,8 +3,8 @@
 Framework identity is a property of the target configuration, not of a
 particular library dependency. The `roo_testing_arduino_esp32` and
 `roo_testing_idf_esp32` bazelrc profiles supply canonical macros globally,
-while their corresponding platforms describe the same choices with public
-Bazel constraints.
+and select matching platforms with public Bazel constraints. Each ESP32
+platform supplies the bundled IDF version to all target C and C++ actions.
 
 The environment targets do not export `defines`. Instead, they validate the
 selected configuration in layers:
@@ -78,10 +78,10 @@ An Arduino-only root may instead set its Arduino config unconditionally in
 ESP32 macros. The frontend fragments add only their platform and
 frontend-specific values. This hierarchy leaves room for other frontends and SoCs without
 duplicating common identity. Each profile uses ordinary `--copt` entries so
-ASAN, warning, debug, and user copts append normally. Compiler flags
-deliberately do not live in the platform's `flags` attribute:
-platform-supplied values for a repeatable option replace earlier values and
-would discard those user flags.
+ASAN, warning, debug, and user copts append normally. The
+[ESP32 platforms](../../platforms/README.md) set `IDF_VER` through
+`--conlyopt` and `--cxxopt`. They clear the previous definition before
+setting the bundled version so old base fragments still work.
 
 The profiles are explicit and mutually exclusive. A client workspace should
 activate exactly one. The wrapper preserves roo_testing's historical
@@ -90,7 +90,8 @@ Mixed clients can run `.roo_testing/bin/test_all_profiles`; it invokes native
 tests once per frontend and stops on the first failure.
 
 Do not add a second definition of a canonical identity macro. The profile
-integration tests use `aquery` to ensure each one occurs exactly once.
+integration tests use `aquery` to ensure each one occurs exactly once with
+the current fragments. Separate tests simulate a legacy `IDF_VER` definition.
 
 ## Public selections
 

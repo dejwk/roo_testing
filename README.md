@@ -150,10 +150,12 @@ need the fragments for `esp32`.
 
 ### Upgrading an existing ESP32 workspace
 
-Refresh the `.roo_testing/bazelrc/<soc>/base.bazelrc` file for each ESP32
-profile in your root workspace. The compiler profile must supply
-`IDF_VER="v6.1.1"` to match the imported headers. Both Arduino and IDF-only
-builds use that file. Profile names and public Bazel labels are unchanged.
+The selected `roo_testing` module supplies `IDF_VER` from its bundled
+`esp_idf_version.h` for both Arduino and IDF-only builds. Existing ESP32
+base profiles that set `IDF_VER` through `--copt` keep working. You can
+leave them in place when upgrading the module. Use the new version-free
+profiles with this release or later. Older modules still require the
+version in their base profiles.
 
 Arduino 4 changes raw LEDC writes and fades. At 8 bits, use `256` for full
 duty and `255` for one step below full duty. `analogWrite(pin, 255)` still
@@ -319,8 +321,10 @@ automatic prototype generation: the sketch must be valid C++, include
 `Arduino.h` when needed, and declare functions before use. See the
 [build-helper reference](roo_testing/emulation/README.md) for the complete API.
 
-Each profile uses ordinary `--copt` entries, so user copts and
-`--config=asan` compose with it. Do not redefine `ARDUINO`, `ESP32`,
+User `--copt`, `--per_file_copt`, and `--config=asan` options compose with
+the profiles. ESP32 platforms reserve `--conlyopt` and `--cxxopt` for the
+SDK version. Use target `copts` or `--per_file_copt` for language-specific
+options. Do not redefine `ARDUINO`, `ESP32`,
 `ESP_PLATFORM`, `ROO_TESTING`, or `CONFIG_IDF_TARGET_*` in another rc file;
 that creates contradictory command lines and is rejected by the profile
 guards. The default compatibility value is `ARDUINO=10819`; it is distinct

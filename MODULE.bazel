@@ -14,3 +14,10 @@ bazel_dep(name = "protobuf", version = "36.1.bcr.1")
 # which fails when the host compiler enables BMI2.
 bazel_dep(name = "abseil-cpp", version = "20260817.0")
 bazel_dep(name = "glog", version = "0.7.1.bcr.1")
+
+# Platform flags are resolved before any C/C++ target can be analyzed.
+idf_version = use_repo_rule("//roo_testing/platforms:idf_version.bzl", "idf_version")
+idf_version(
+    name = "roo_testing_idf_version",
+    header = "//roo_testing/frameworks/esp-idf:components/esp_common/include/esp_idf_version.h",
+)

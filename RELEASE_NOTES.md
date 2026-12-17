@@ -1,6 +1,6 @@
 # Unreleased
 
-- Upgrade the ESP32 host profiles to Arduino-ESP32 4.0.0 and ESP-IDF 6.1.1. Refresh each vendored `.roo_testing/bazelrc/<soc>/base.bazelrc` so the root workspace supplies the new IDF version.
+- Upgrade the ESP32 host profiles to Arduino-ESP32 4.0.0 and ESP-IDF 6.1.1. ESP32 platforms now derive `IDF_VER` from the bundled SDK header. Existing base profiles can keep their previous version setting. Use `--copt`, `--per_file_copt` or target `copts` for custom options since these platforms set `--conlyopt` and `--cxxopt`.
 - Raw LEDC writes and fades now use the full period for 100% duty. At 8 bits, use 256 for full duty. `analogWrite()` still maps 255 to full duty and ignores negative values.
 - Match the signed `analogReadMilliVolts()` and argument-free `getSupportedCpuFrequencyMhz()` signatures. Support Wi-Fi inactivity settings, console pin registration, SD_MMC capability queries and functional interrupt registration.
 - Fix a race that could report a failed Wi-Fi scan when the scan completed during a status check.
